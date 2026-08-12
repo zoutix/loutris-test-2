@@ -1,12 +1,10 @@
-/* =====================================================================
-   LOUTRIS — js/supabase-config.js
-   Cloud sync credentials (publishable key — safe to expose in clients).
-   If url/key are blank, the game runs fully offline as before.
-   ===================================================================== */
+/* Loutris browser-safe Supabase configuration. */
 (function (global) {
   "use strict";
+  var runtime = global.LOUTRIS_RUNTIME_CONFIG || {};
+  var legacy = global.LOUTRIS_SUPABASE || {};
   global.LOUTRIS_SUPABASE = {
-    url: "https://thdigaamevrykuyyrgpn.supabase.co",
-    publishableKey: "sb_publishable__jp_CfbAm9MAaLP8ZgTv0A_QSFBAoDV"
+    url: runtime.SUPABASE_URL || runtime.url || legacy.url || "",
+    publishableKey: runtime.SUPABASE_PUBLISHABLE_KEY || runtime.publishableKey || legacy.publishableKey || ""
   };
 })(window);

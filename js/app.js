@@ -14,10 +14,19 @@
     var s = Store.load();
     Audio.applySettings(s.settings);
     Audio.init();
-    Net.startPresence();
-    // listen for cross-tab invites
+    // Online presence starts only after Supabase authentication is ready.
     Net.onInvite(function (msg) {
-      if (s.authed) UI.toast(msg.fromName + " invited you to a match", "gold");
+      if (!Store.get().authed) return;
+      UI.toast(msg.fromName + " challenged you to a match", "gold");
+      if (msg.raw && msg.raw.status === "pending" && msg.challengeId) {
+        UI.confirm("Accept a " + String(msg.raw.mode || "casual").toUpperCase() + " challenge from " + msg.fromName + "?", function () {
+          Net.respondChallenge(msg.challengeId, true, function (data, error) {
+            if (error || !data || !data.match) { UI.toast("Could not open the challenge.", "error"); return; }
+            var match = data.match;
+            MatchScreen.open({ mode: "multiplayer", ranked: !!match.ranked, remoteMatch: true, matchId: match.id, serverState: data, length: match.length, maxGuesses: match.max_attempts, title: match.ranked ? "RANKED DUEL" : "CASUAL DUEL", victAnim: Store.get().profile.victAnim });
+          });
+        }, { title: "CHALLENGE", yesLabel: "ACCEPT" });
+      }
     });
     // refresh only the nav badges when state changes (lightweight, no DOM rebuild)
     Store.subscribe(function () { refreshBadges(); });
@@ -94,6 +103,13 @@
   }
 
   function onAuthed() {
+    Net.startPresence();
+    Net.recoverActiveMatch(function (active) {
+      if (active && active.state && active.state.status === "active") {
+        UI.toast("You have an active match. Reopening it.", "info");
+        MatchScreen.open({ mode: active.state.mode === "ranked" ? "multiplayer" : "multiplayer", ranked: !!active.state.ranked, remoteMatch: true, matchId: active.matchId, serverState: active.state, length: active.state.length, maxGuesses: active.state.max_attempts, title: active.state.ranked ? "RANKED DUEL" : "CASUAL DUEL", victAnim: Store.get().profile.victAnim });
+      }
+    });
     refreshHome();
     wireHomeOnce();
     startHomeTimers();
@@ -159,7 +175,7 @@
     renderTeamWar(s);
     if (seasonOutcome) showTeamReveal("season", seasonOutcome);
     // online count
-    setText("#online-count", Net.onlineCount() + " online · Queue ~" + (10 + Math.floor(Math.random() * 8)) + "s");
+    setText("#online-count", Net.onlineCount() + " online");
     // quest count badge
     var qc = countClaimableQuests(s);
     setText("#nav-quests .lbl-count", qc > 0 ? String(qc) : "");
@@ -363,7 +379,8 @@
       // daily streak countdown
       tickDailyStreak();
       // online count
-      setText("#online-count", Net.onlineCount() + " online · Queue ~" + (10 + Math.floor(Math.random() * 8)) + "s");
+      Net.refreshOnlineCount();
+      setText("#online-count", Net.onlineCount() + " online");
     }, 1000));
     // daily quest refresh check
     homeTimers.push(setInterval(function () { var s = Store.get(); var today = new Date().toDateString(); if (s.quests.refreshedDaily !== today) { MetaScreen.quests && refreshHome(); } }, 30000));
@@ -404,7 +421,7 @@
 
     // center mode cards
     on("#mode-classic", "click", function () { PlayScreen.classicOptions(); });
-    on("#mode-multi", "click", function () { PlayScreen.showMatchmaking({ mode: "multiplayer", ranked: false, length: 5, maxGuesses: 6, title: "CASUAL DUEL", raceMode: true, victAnim: Store.get().profile.victAnim }); });
+    on("#mode-multi", "click", function () { PlayScreen.multiplayerLobby(); });
     on("#ds-cta", "click", function () { openDailyWord(); });
 
     // right panel links

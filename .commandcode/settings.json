@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(node -e \"const fs=require('fs');const path=require('path');const dir=path.join(process.cwd(),'supabase','migrations');const files=fs.readdirSync(dir).filter(f=>/^\\\\d+_.*\\\\.sql$/.test(f)).sort();const out=['-- LOUTRIS canonical Supabase bootstrap.','-- Generated from supabase/migrations in lexical order.','-- Apply this file once to a clean project, or apply the migration files in order.',''];for(const file of files){out.push('-- ===== '+file+' =====','',fs.readFileSync(path.join(dir,file),'utf8').trim(),'');}fs.writeFileSync(path.join(process.cwd(),'supabase','schema.sql'),out.join('\\\\n'),'utf8');console.log('Generated schema.sql from '+files.length+' migrations.');\")",
+      "Shell(node -e \"const fs=require('fs');const path=require('path');const dir=path.join(process.cwd(),'supabase','migrations');const files=fs.readdirSync(dir).filter(f=>f.length>0&&f[0]>='0'&&f[0]<='9').sort();const nl=String.fromCharCode(10);const out=['-- LOUTRIS canonical Supabase bootstrap.','-- Generated from supabase/migrations in lexical order.','-- Apply this file once to a clean project, or apply the migration files in order.',''];for(const file of files){out.push('-- ===== '+file+' =====','',fs.readFileSync(path.join(dir,file),'utf8').trim(),'');}fs.writeFileSync(path.join(process.cwd(),'supabase','schema.sql'),out.join(nl),'utf8');console.log('Generated schema.sql from '+files.length+' migrations.');\")",
+      "Shell(npm:*)",
+      "Shell(node -e const fs=require('fs');const path=require('path');const dir=path.join(process.cwd(),'supabase','migrations');const files=fs.readdirSync(dir).filter(f=>f.length>0&&f[0]>='0'&&f[0]<='9').sort();const nl=String.fromCharCode(10);const out=['-- LOUTRIS canonical Supabase bootstrap.','-- Generated from supabase/migrations in lexical order.','-- Apply this file once to a clean project, or apply the migration files in order.',''];for(const file of files){out.push('-- ===== '+file+' =====','',fs.readFileSync(path.join(dir,file),'utf8').trim(),'');}fs.writeFileSync(path.join(process.cwd(),'supabase','schema.sql'),out.join(nl),'utf8');console.log('Generated schema.sql from '+files.length+' migrations.');)",
+      "Shell(npx supabase test db)",
+      "Shell(supabase:*)",
+      "Shell(node scripts/generate-runtime-config.js)"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}

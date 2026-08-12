@@ -13,3 +13,5 @@
 - Prefers responsive gameplay layout fixes to behave consistently across every game mode, using shared layout rules rather than mode-specific exceptions. Confidence: 0.91
 - Expects visual UI fixes to be checked against the supplied screenshots, with holistic correction of alignment, centering, hierarchy, and iconography rather than relying only on automated regression checks. Confidence: 0.95
 - Prefers iterative, small pixel-level spacing adjustments in response to visual feedback, while leaving unrelated layout geometry unchanged. Confidence: 0.93
+- Requires online multiplayer features to use real backend-connected human players; fake players, simulated matchmaking, cross-tab transports, and bot fallbacks in competitive/casual modes are unacceptable. Confidence: 0.99
+- Prefers large implementations to follow an explicit dependency-ordered phase plan, with the repository re-inspected after each phase before proceeding, rather than making isolated changes or stopping at planning. Confidence: 0.98

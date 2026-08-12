@@ -1,32 +1,57 @@
 # Loutris Supabase deployment
 
-## Order
+## Canonical installation
 
-1. Run `schema.sql` once on the project.
-2. Run `production_hardening_final.sql` once.
-3. Do **not** run `production_hardening.sql` or `production_hardening_v2.sql`; those are superseded drafts.
-4. Populate `game_words` with the canonical 4/5/6-letter answer and guess pools before enabling Ranked.
-5. Populate `shop_catalog` from the exact canonical shop data before enabling server-side cosmetic purchases.
-6. Keep only the Supabase publishable/anon key in the browser. Never put a service-role key in the repository or frontend.
+Apply the migrations in this order:
 
-## Ranked launch gate
+1. `migrations/0001_core_profiles_words.sql`
+2. `migrations/0002_multiplayer_tables.sql`
+3. `migrations/0003_rls_grants_views.sql`
+4. `migrations/0004_matchmaking_rpc.sql`
+5. `migrations/0005_match_lifecycle_rpc.sql`
+6. `migrations/0006_social_history_cleanup.sql`
+7. Apply `seed.sql` generated from `js/data.js`.
 
-Ranked must remain disabled until these checks pass against the deployed database:
+For a clean project, `supabase/schema.sql` contains the same ordered chain. Do not apply the old `production_hardening.sql`, `production_hardening_v2.sql`, `production_hardening_final.sql`, `post_merge_hotfix.sql`, or `profile_settings_hardening.sql` files as an additional protocol; they are superseded by the canonical migrations.
 
-- Two simultaneous guesses on the same match cannot both advance the turn.
-- Two simultaneous settlements cannot award ELO twice.
-- A player cannot have two active ranked matches.
-- A busy opponent cannot be placed into another ranked match.
-- Casual matches do not consume the ranked active-match slot.
-- The answer is never returned by `get_match_state`.
-- Invalid words are rejected by the server.
-- Replaying the same `action_id` is idempotent.
-- A stale match cannot remain active forever.
+## Auth and Realtime dashboard steps
 
-## Optional stale-match scheduler
+- Enable Email authentication and configure production/local site URLs and redirect URLs.
+- Verify `match_events`, `player_presence`, and `match_challenges` are in the `supabase_realtime` publication under **Database → Replication**.
+- Configure the deployed frontend with only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
+- Never expose a service-role/private key in browser code or static-host environment variables.
+- Optionally enable `pg_cron` for `select public.expire_due_matches()` every minute. The RPC path also performs defensive expiry when players interact with the system.
 
-If Supabase Cron (`pg_cron`) is enabled, schedule periodic cleanup as defense-in-depth. The application/database functions already expire stale ranked matches when a player starts or reads a match.
+## Ranked/Casual launch gates
+
+Run these checks against a disposable/local Supabase project before enabling public online play:
+
+- Two simultaneous `join_matchmaking` calls do not create duplicate active matches.
+- A player cannot have two active queue rows or active matches.
+- Ranked and Casual only match authenticated human accounts with the same mode/length.
+- Ranked search widens from ±200 to ±300, ±400, and ±600 Elo based on server queue age.
+- Two simultaneous `submit_guess` calls cannot both advance the same turn.
+- Forged match ids, opponent submissions, stale round/row values, invalid words, duplicate words, and expired deadlines are rejected.
+- Replaying an `action_id` is idempotent.
+- The active answer is absent from `get_match_state`; it is returned only after finalization.
+- Disconnect enters grace; reconnect clears grace; only expired grace can abandon a match.
+- Repeated finalization creates exactly two `match_results` rows and applies Elo/progression once.
+- Casual results do not change Elo.
+- Direct browser writes to authoritative tables are rejected by grants/RLS.
+- History rows cannot be edited or deleted by browser roles.
+- Friend challenges require an accepted normalized friend link and recipient authorization.
+
+## Database tests
+
+The repository includes `supabase/tests/multiplayer.sql` with grant/RLS assertions and adversarial scenarios. Run it with the Supabase CLI/test setup available in your environment:
+
+```powershell
+supabase db reset
+supabase test db
+```
+
+If the CLI or a disposable project is unavailable, report these database checks as unrun. Passing browser unit tests is not evidence that PostgreSQL RLS or concurrency behavior passed.
 
 ## Security model
 
-The browser is untrusted. Ranked ELO, match answers, match results, battle-pass XP, and inventory mutations are server-owned. RLS and grants are defense in depth; SECURITY DEFINER functions use an explicit `search_path`, and browser roles receive explicit EXECUTE grants only for approved RPCs.
+The browser is untrusted. It can request matchmaking, send a proposed word with an action id, heartbeat, disconnect, forfeit, or accept a challenge. PostgreSQL owns the answer, turn, row, timers, legal move decision, winner, result, Elo, XP/progression, and history. Realtime publishes committed events; it does not accept client-authored game state.

@@ -9,9 +9,11 @@ const context = { window: {} };
 context.window.window = context.window;
 vm.runInNewContext(fs.readFileSync(path.join(root, "js", "data.js"), "utf8"), context);
 const answers = context.window.Data.ANSWERS;
+const valid = context.window.Data.VALID;
 const rows = [];
 for (const length of [4, 5, 6]) {
-  for (const word of answers[length]) rows.push(`(${length}, '${word.replace(/'/g, "''")}', true)`);
+  const answerSet = new Set(answers[length]);
+  for (const word of valid[length]) rows.push(`(${length}, '${word.replace(/'/g, "''")}', ${answerSet.has(word)})`);
 }
 const sql = [
   "-- Generated from js/data.js by scripts/generate-word-seed.js.",
@@ -21,4 +23,4 @@ const sql = [
   ""
 ].join("\n");
 fs.writeFileSync(path.join(root, "supabase", "seed.sql"), sql, "utf8");
-console.log(`Generated ${rows.length} answer words in supabase/seed.sql`);
+console.log(`Generated ${rows.length} legal words in supabase/seed.sql`);

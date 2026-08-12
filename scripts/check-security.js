@@ -4,62 +4,67 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
-const files = [
+const jsFiles = [
+  path.join(root, "js", "net.js"),
   path.join(root, "js", "supabase.js"),
+  path.join(root, "js", "screens", "play.js"),
   path.join(root, "js", "screens", "match.js"),
-  path.join(root, "supabase", "schema.sql"),
-  path.join(root, "supabase", "production_hardening_final.sql"),
-  path.join(root, "supabase", "post_merge_hotfix.sql")
+  path.join(root, "js", "screens", "meta2.js")
 ];
-const text = files.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+const sqlFiles = fs.readdirSync(path.join(root, "supabase", "migrations"))
+  .filter((file) => /^\d+_.*\.sql$/.test(file))
+  .sort()
+  .map((file) => path.join(root, "supabase", "migrations", file));
+const frontend = jsFiles.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+const sql = sqlFiles.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+
 const forbidden = [
-  { pattern: /\.from\(["']matches["']\)\s*\n?\s*\.insert/, message: "Client match inserts are forbidden" },
-  { pattern: /upsert\(row,\s*\{\s*onConflict:\s*["']id/, message: "Whole-profile upserts are forbidden" },
-  { pattern: /create policy [^\n]+matches[^\n]*\n[\s\S]{0,100}with check \(true\)/i, message: "Permissive match policy is forbidden" },
-  { pattern: /service_role|SUPABASE_SERVICE_ROLE|private_key/i, message: "Server secret marker found in audited files" }
+  { pattern: /BroadcastChannel/, message: "BroadcastChannel is forbidden in the multiplayer frontend" },
+  { pattern: /Data\.botForElo|START VS BOT/, message: "Bot fallback leaked into online multiplayer code" },
+  { pattern: /service_role|SUPABASE_SERVICE_ROLE|private_key/i, message: "Server secret marker found in audited files" },
+  { pattern: /\.from\(["'](?:matches|matchmaking_queue|match_players|match_moves|match_events|match_results)["']\)\s*\n?\s*\.(?:insert|update|upsert|delete)/, message: "Direct authoritative table write found in browser code" },
+  { pattern: /winner_id\s*[:=]\s*[^,;]+.*set|set\s+.*elo\s*[:=]/i, message: "Client-derived authoritative result write pattern found" }
 ];
 for (const check of forbidden) {
-  if (check.pattern.test(text)) {
+  if (check.pattern.test(frontend)) {
     console.error(check.message);
     process.exit(1);
   }
 }
 
-const migration = fs.readFileSync(path.join(root, "supabase", "production_hardening_final.sql"), "utf8");
-const hotfix = fs.readFileSync(path.join(root, "supabase", "post_merge_hotfix.sql"), "utf8");
-const required = [
-  "create unique index one_active_ranked_match_per_player",
-  "create or replace function public.settle_ranked_match",
-  "perform 1 from public.profiles where id in(least(v_a,v_b),greatest(v_a,v_b)) order by id for update",
-  "create or replace function public.submit_match_guess",
-  "create or replace function public.forfeit_match",
-  "create or replace function public.get_match_state"
+const requiredSql = [
+  "matchmaking_queue",
+  "matches",
+  "match_players",
+  "match_moves",
+  "match_events",
+  "match_results",
+  "player_presence",
+  "match_challenges",
+  "create or replace function public.join_matchmaking",
+  "create or replace function public.submit_guess",
+  "create or replace function public.get_match_state",
+  "create or replace function public.finalize_match",
+  "create or replace function public.expire_due_matches",
+  "create or replace function public.heartbeat_match",
+  "create or replace function public.mark_match_disconnected",
+  "create or replace function public.send_match_challenge",
+  "create or replace function public.request_rematch",
+  "alter table public.matchmaking_queue enable row level security",
+  "alter table public.matches enable row level security",
+  "revoke insert, update, delete on public.matchmaking_queue"
 ];
-const missing = required.filter((name) => !migration.includes(name));
+const missing = requiredSql.filter((name) => !sql.includes(name));
 if (missing.length) {
-  console.error(`Missing final hardening contract: ${missing.join(", ")}`);
+  console.error(`Missing multiplayer security contract: ${missing.join(", ")}`);
   process.exit(1);
 }
-if (/where\s+match_id\s+in\s*\(\s*select\s+id\s+from\s+public\.match_sessions/i.test(migration)) {
-  console.error("Hardening migration contains a non-immutable partial-index predicate");
+if (!/revoke (?:all|insert, update, delete) on [^;]*public\.matches/.test(sql)) {
+  console.error("Authoritative matches table is not write-protected");
   process.exit(1);
 }
-const lock = hotfix.indexOf("order by id\n   for update");
-const settlementCheck = hotfix.indexOf("exists(select 1 from public.match_settlements", lock);
-if (lock < 0 || settlementCheck < lock) {
-  console.error("Settlement idempotency check must occur after the deterministic profile lock");
-  process.exit(1);
-}
-if (!/create or replace function public\.start_ranked_match\(p_opponent uuid,p_length smallint default 5\)/.test(hotfix)) {
-  console.error("Post-merge hotfix must override ranked creation to settle stale matches");
-  process.exit(1);
-}
-if (!/perform public\.settle_ranked_match\(v_expired_id,null,'draw'\)/.test(hotfix)) {
-  console.error("Stale ranked matches must use the canonical settlement path");
-  process.exit(1);
-}
-if (!/grant execute on function public\.start_ranked_match\(uuid,smallint\) to authenticated/.test(hotfix)) {
-  console.error("Ranked creation RPC must remain authenticated-only after the hotfix override");
+if (/create policy[^\n]+with check\s*\(true\)/i.test(sql)) {
+  console.error("Permissive RLS policy found");
   process.exit(1);
 }
 console.log("Security source checks OK");

@@ -23,7 +23,8 @@
     var scr = UI.screen({ title: "MULTIPLAYER", sub: "Live PvP duels" });
     var grid = UI.el("div", { class: "mode-select" });
     [
-      { k: "casual", name: "CASUAL DUEL", desc: "Fast PvP. No ELO risk.", icon: UI.ICON.user, color: "purple" }
+      { k: "ranked", name: "RANKED DUEL", desc: "Real players. ELO on the line.", icon: UI.ICON.crown, color: "blue" },
+      { k: "casual", name: "CASUAL DUEL", desc: "Real players. No ELO risk.", icon: UI.ICON.user, color: "purple" }
     ].forEach(function (m) {
       var modeClass = m.k === "ranked" ? "ranked-duel" : (m.color === "blue" ? "classic" : "multi");
       var card = UI.el("div", { class: "mode " + modeClass, style: { cursor: "pointer", "min-height": "180px" }, onclick: function () { handleMultiChoice(m.k, scr); } }, [
@@ -43,29 +44,35 @@
     showMatchmaking({ mode: "multiplayer", ranked: ranked, length: 5, maxGuesses: 6, title: ranked ? "RANKED DUEL" : "CASUAL DUEL", raceMode: true, victAnim: Store.get().profile.victAnim });
   }
 
-  // ---- Matchmaking overlay ----
+  // ---- Supabase matchmaking overlay ----
   function showMatchmaking(cfg) {
-    var scr = UI.screen({ title: "MATCHMAKING", sub: "Finding opponent..." });
+    var scr = UI.screen({ title: "MATCHMAKING", sub: cfg.ranked ? "Ranked human matchmaking" : "Casual human matchmaking" });
     var stage = UI.el("div", { class: "center-stage" });
+    var status = UI.el("div", { class: "lt", text: "SEARCHING FOR OPPONENT" });
+    var detail = UI.el("div", { class: "ls", text: "Real players only · Search range ±200 ELO" });
     stage.appendChild(UI.el("div", { class: "spinner" }));
-    stage.appendChild(UI.el("div", { class: "lt", text: "SEARCHING FOR OPPONENT" }));
-    var cancelBtn = UI.button("CANCEL", { ghost: true, onclick: function () { cancelled = true; UI.pop(); } });
+    stage.appendChild(status);
+    stage.appendChild(detail);
+    var cancelled = false;
+    var cancelBtn = UI.button("CANCEL SEARCH", { ghost: true, onclick: function () {
+      if (cancelled) return;
+      cancelled = true;
+      Net.cancelMatchmaking(function () { UI.pop(); });
+    } });
     stage.appendChild(cancelBtn);
     scr._body.appendChild(stage);
     UI.push(scr);
-    var cancelled = false;
-    Net.findMatch({ mode: cfg.mode, length: cfg.length, ranked: cfg.ranked, queueTime: 2200 }, function (match) {
+    Net.findMatch({ mode: cfg.mode, length: cfg.length, ranked: cfg.ranked }, function (match) {
       if (cancelled) return;
-      // match-found presentation
-      var opp = match.opponent;
+      var opp = match.opponent || {};
       var veil = UI.el("div", { class: "mf-veil" });
       var card = UI.el("div", { class: "mf-card" }, [
         UI.el("div", { class: "mft", text: "MATCH FOUND" }),
-        UI.el("div", { class: "mfs", text: match.type === "pvp" ? "CROSS-PLAY OPPONENT" : "OPPONENT FOUND" }),
+        UI.el("div", { class: "mfs", text: "REAL PLAYER · CROSS-DEVICE" }),
         UI.el("div", { class: "vs-pair" }, [
           UI.el("div", { class: "vs-side" }, [UI.el("div", { class: "vs-av", text: Store.get().profile.avatar }), UI.el("div", { class: "hud-pn", text: Store.get().profile.name })]),
           UI.el("div", { class: "vs-mid", text: "VS" }),
-          UI.el("div", { class: "vs-side" }, [UI.el("div", { class: "vs-av", text: opp.avatar }), UI.el("div", { class: "hud-pn", text: opp.name })])
+          UI.el("div", { class: "vs-side" }, [UI.el("div", { class: "vs-av", text: opp.avatar || "LX" }), UI.el("div", { class: "hud-pn", text: opp.name || "PLAYER" })])
         ]),
         UI.el("div", { class: "countdown-big", text: "3" })
       ]);
@@ -79,11 +86,18 @@
         else if (n === 0) { card.querySelector(".countdown-big").textContent = "GO!"; Audio.play("go"); }
         else {
           clearInterval(ci); veil.remove(); UI.pop();
-          var mcfg = Object.assign({}, cfg, { opponent: opp, roomId: match.roomId, raceMode: true });
-          if (match.type === "pvp") { opp.isPeer = true; }
-          MatchScreen.open(mcfg);
+          MatchScreen.open(Object.assign({}, cfg, { remoteMatch: true, matchId: match.matchId, serverState: match.state, opponent: opp, raceMode: true }));
         }
       }, 900);
+    }, function (info) {
+      if (cancelled || !info) return;
+      if (info.state === "searching") {
+        status.textContent = "SEARCHING FOR OPPONENT";
+        detail.textContent = "Real players only · Search range ±" + (info.range || 200) + " ELO";
+      } else if (info.state === "offline" || info.state === "error") {
+        status.textContent = "MULTIPLAYER UNAVAILABLE";
+        detail.textContent = info.error === "AUTH_REQUIRED" ? "Sign in to play online." : "Reconnect to Supabase and try again.";
+      }
     });
   }
 
@@ -105,89 +119,20 @@
     scr._body.appendChild(grid);
     UI.push(scr);
   }
-  function startTeamMatch(kind, players) {
-    var s = Store.get();
-    // generate bot teammates + opponents
-    var teammates = [];
-    for (var i = 0; i < players - 1; i++) {
-      var b = Data.BOTS[Math.floor(Math.random() * Data.BOTS.length)];
-      teammates.push({ name: b.name, avatar: b.avatar, elo: b.elo + Math.floor(Math.random() * 100 - 50), skill: b.skill });
-    }
-    var oppBot = Data.botForElo(s.ranked.elo);
-    UI.pop();
-    setTimeout(function () {
-      MatchScreen.open({
-        mode: "teams", subMode: kind, length: 5, maxGuesses: 7, teams: true,
-        teammates: teammates, opponent: { name: "RIVAL TEAM", avatar: oppBot.avatar.slice(0, 2), elo: oppBot.elo, skill: oppBot.skill, speed: oppBot.speed },
-        title: "TEAMS · " + kind, victAnim: s.profile.victAnim
-      });
-    }, 280);
+  function startTeamMatch() {
+    UI.toast("Team tables are offline-only while online team matchmaking is being prepared.", "info");
   }
 
-  // ---- Custom game lobby ----
+  // ---- Friend challenges ----
   function customLobby() {
-    var scr = UI.screen({ title: "CUSTOM GAME", sub: "Private lobby — invite friends" });
-    var cfg = { length: 5, maxGuesses: 6, password: "", hardMode: false, spectators: true };
-    var card = UI.el("div", { class: "gcard", style: { "max-width": "820px", margin: "0 auto" } });
-
-    card.appendChild(UI.el("div", { class: "gtitle", html: "ROOM <span class='accent'>SETTINGS</span>" }));
-    var lenRow = UI.el("div", { class: "opt-row" });
-    [4, 5, 6].forEach(function (n) { lenRow.appendChild(UI.el("div", { class: "chip" + (n === cfg.length ? " on" : ""), text: n + " Letters", onclick: function () { cfg.length = n; syncChips(lenRow, n + " Letters"); } })); });
-    card.appendChild(lenRow);
-    var pwdInput = UI.el("input", { class: "input", placeholder: "Room password (optional)", style: { "margin-top": "12px", width: "100%" } });
-    pwdInput.addEventListener("input", function () { cfg.password = pwdInput.value; });
-    card.appendChild(UI.el("div", { class: "field", style: { "margin-top": "12px" } }, [UI.el("label", { text: "Password" }), pwdInput]));
-
-    var roomCodeEl = UI.el("div", { class: "gcard", style: { "margin-top": "16px", "text-align": "center" } });
-     var joinInput = UI.el("input", { class: "input", placeholder: "Enter room code to JOIN", style: { width: "260px", "text-align": "center", "font-family": "IBM Plex Mono,monospace", "letter-spacing": "3px", "font-weight": "500" } });
-
-    var btnRow = UI.el("div", { class: "flex jcc gap12", style: { "margin-top": "16px" } }, [
-      UI.button("CREATE ROOM", { primary: true, onclick: function () { createCustomRoom(cfg); } }),
-      UI.button("JOIN ROOM", { gold: true, onclick: function () {
-        if (!joinInput.value.trim()) { UI.toast("Enter a room code", "error"); return; }
-        joinCustomRoom(joinInput.value.trim(), "");
-      } })
+    var scr = UI.screen({ title: "PRIVATE CHALLENGE", sub: "Challenge a friend across devices" });
+    var card = UI.el("div", { class: "gcard", style: { "max-width": "620px", margin: "0 auto" } }, [
+      UI.el("div", { class: "gtitle", html: "CHALLENGE A <span class='accent'>FRIEND</span>" }),
+      UI.el("div", { class: "ls", text: "Open Circle to invite an accepted friend. Private matches use the same server-authoritative rules as Casual." }),
+      UI.button("OPEN CIRCLE", { primary: true, onclick: function () { UI.pop(); MetaScreen.friends(); } })
     ]);
-    card.appendChild(btnRow);
-    card.appendChild(UI.el("div", { class: "gtitle", style: { "margin-top": "20px" }, html: "JOIN A <span class='accent'>ROOM</span>" }));
-    card.appendChild(joinInput);
-
     scr._body.appendChild(card);
     UI.push(scr);
-  }
-  function createCustomRoom(cfg) {
-    var s = Store.get();
-    var roomId = Net.createRoom(cfg, function (joiner) {
-      UI.toast(joiner.name + " joined the room", "success");
-      Audio.play("join");
-    });
-    UI.toast("Room created: " + roomId, "success");
-    // wait for opponent or allow start vs bot
-    showRoomWaiting(roomId, cfg);
-  }
-  function showRoomWaiting(roomId, cfg) {
-    var scr = UI.screen({ title: "ROOM " + roomId, sub: "Waiting for players..." });
-    var stage = UI.el("div", { class: "center-stage" });
-    stage.appendChild(UI.el("div", { class: "spinner" }));
-    stage.appendChild(UI.el("div", { class: "lt", text: "ROOM CODE: " + roomId }));
-    stage.appendChild(UI.el("div", { class: "ls", text: "Share this code. A friend can join from another tab." }));
-    var opp = null;
-    // listen for join via net (createRoom already handles joinreq); here we also accept peer match guess sync
-    var startBtn = UI.button("START VS BOT", { primary: true, onclick: function () {
-      var bot = Data.botForElo(Store.get().ranked.elo);
-      UI.pop();
-      setTimeout(function () { MatchScreen.open({ mode: "custom", length: cfg.length, maxGuesses: cfg.maxGuesses, hardMode: cfg.hardMode, opponent: { name: bot.name, avatar: bot.avatar, elo: bot.elo, skill: bot.skill, speed: bot.speed }, roomId: roomId, raceMode: true, title: "CUSTOM ROOM", victAnim: Store.get().profile.victAnim }); }, 280);
-    } });
-    stage.appendChild(startBtn);
-    scr._body.appendChild(stage);
-    UI.push(scr);
-  }
-  function joinCustomRoom(roomId, password) {
-    Net.joinRoom(roomId, password, function (res) {
-      UI.toast("Joined room " + roomId, "success");
-      var bot = Data.botForElo(Store.get().ranked.elo);
-      MatchScreen.open({ mode: "custom", length: 5, maxGuesses: 6, opponent: { name: "HOST", avatar: "HX", elo: 2000, skill: 0.6, speed: 0.6, isPeer: true, peerId: "host" }, roomId: roomId, raceMode: true, title: "CUSTOM ROOM", victAnim: Store.get().profile.victAnim });
-    }, function (rej) { UI.toast("Failed to join: " + (rej.reason || "no response"), "error"); });
   }
 
   // ---- Training hub ----

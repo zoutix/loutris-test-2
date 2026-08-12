@@ -1,15 +1,22 @@
 # Loutris
 
-Loutris is a browser-based word game with offline solo play and an optional Supabase account/cloud layer.
+Loutris is a browser-based word game with offline solo play and Supabase-backed online multiplayer.
 
-## Current trust model
+## Modes and trust model
 
-- Solo practice, bot matches, UI settings, and local cosmetic previews run offline in the browser.
-- The browser is untrusted. It must not author ranked results, ELO, currency, inventory, daily completion, or reward claims.
-- Ranked play is intentionally disabled in the client until the deployed Supabase match-session RPCs are connected end to end. Do not re-enable it by passing a client-supplied match ID.
-- Same-browser `BroadcastChannel` play is casual/demo transport only. It is not an authenticated competitive protocol.
+- Classic, Daily, Practice, and Training continue to run locally. Bots are allowed only in explicit Practice/Training flows.
+- Ranked and Casual are authenticated human-vs-human modes backed by Supabase PostgreSQL and Realtime. They never fall back to bots or cross-tab transport.
+- The browser is untrusted. PostgreSQL owns matchmaking, match state, answer validation, turns, timers, winners, results, Elo, progression, challenges, and history.
+- `localStorage` stores UI preferences, cosmetics, and local/offline cache only. It is not authoritative for online matches or competitive progression.
+- Only the Supabase URL and publishable key may be exposed to the browser. Never place a service-role/private key in this repository or frontend environment.
 
 ## Local development
+
+Generate a blank-safe runtime config or provide frontend-safe environment variables:
+
+```powershell
+npm run generate:runtime-config
+```
 
 Serve the repository over HTTP; do not use `file://` for authentication or cloud testing.
 
@@ -27,24 +34,24 @@ Node.js 20+ is recommended.
 npm run check
 ```
 
-The checks cover JavaScript syntax, security-sensitive source patterns, production DOM wiring, game rules, local-store validation, and cloud-snapshot merging.
+The checks cover JavaScript syntax, source security rules, Supabase schema/RLS/RPC contracts, production DOM wiring, local game rules, local-store validation, online transport contracts, and mocked matchmaking/Reatime behavior.
 
-The Supabase CLI is not bundled. Database migrations and RLS/concurrency tests must be run against a disposable or local Supabase project when the CLI is available:
+PostgreSQL concurrency/RLS and cross-device checks require a disposable or local Supabase project. If the Supabase CLI is available:
 
 ```powershell
 supabase db reset
 supabase test db
 ```
 
-If those commands are unavailable, report the database checks as unrun rather than treating the browser tests as proof of server security.
+If the CLI or project is unavailable, report those database/device checks as unrun rather than treating browser tests as proof of server security.
 
 ## Supabase deployment
 
-1. Apply `supabase/schema.sql` to a disposable project first.
-2. Seed `public.game_words` from the normalized word data before enabling ranked matchmaking.
-3. Verify anonymous and authenticated direct writes to authoritative tables are rejected.
-4. Verify `start_ranked_match`, `get_match_state`, `submit_match_guess`, and `forfeit_match` under concurrent requests.
-5. Configure hosting security headers: CSP, HSTS, `Referrer-Policy`, `Permissions-Policy`, `X-Content-Type-Options`, and frame protection.
-6. Pin and integrity-check the Supabase browser dependency before production deployment.
+1. Apply the ordered files in `supabase/migrations/` or the generated `supabase/schema.sql` to a clean project.
+2. Generate and apply `supabase/seed.sql` with `npm run generate:word-seed`; it includes the complete legal guess pool and answer flags.
+3. Configure Email Auth, production/local redirect URLs, and Realtime publication for match events, presence, and challenges.
+4. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in the static host environment. Never set a service-role key.
+5. Test two different authenticated browsers/devices: Ranked/Casual queueing, synchronized moves, server timers, disconnect grace/reconnect, finalization, Elo/history idempotency, and friend challenges.
+6. Deploy the static frontend to Cloudflare Pages, Netlify, Vercel, or another HTTPS static host.
 
-The publishable Supabase key may be exposed in browser code, but only with RLS and server-owned RPCs configured correctly. Never place a service-role key or private credential in this repository.
+See [MULTIPLAYER_SETUP.md](MULTIPLAYER_SETUP.md) and [MULTIPLAYER_ARCHITECTURE.md](MULTIPLAYER_ARCHITECTURE.md) for the complete setup, security model, deployment steps, and remaining manual verification gates.

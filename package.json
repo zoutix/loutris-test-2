@@ -8,6 +8,7 @@
     "check:security": "node scripts/check-security.js",
     "check:supabase-contract": "node scripts/check-supabase-contract.js",
     "generate:word-seed": "node scripts/generate-word-seed.js",
+    "generate:runtime-config": "node scripts/generate-runtime-config.js",
     "check:dom": "node scripts/check-dom-wiring.js",
     "test": "node --test tests/**/*.test.js",
     "check": "npm run syntax:check && npm run check:security && npm run check:supabase-contract && npm run check:dom && npm test"

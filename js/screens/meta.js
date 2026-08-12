@@ -151,16 +151,37 @@
     return grid;
   }
   function historyTab(s) {
-    if (!s.history.length) return UI.el("div", { class: "empty", html: '<span class="e-ico">' + UI.ICON.doc + '</span>No matches yet. Play a game!' });
     var wrap = UI.el("div", {});
-    s.history.forEach(function (h) {
-      wrap.appendChild(UI.el("div", { class: "hist-row" }, [
-        UI.el("div", { class: "hist-w " + h.result, text: h.result }),
-        UI.el("div", { class: "hist-mode", text: (h.type ? h.type.toUpperCase() + " · " : "") + h.mode }),
-        UI.el("div", { class: "hist-word", text: h.word.toUpperCase() }),
-        UI.el("div", { class: "hist-when", text: timeAgo(h.when) + (h.eloDelta ? " · " + (h.eloDelta >= 0 ? "+" : "") + h.eloDelta + " ELO" : "") })
-      ]));
-    });
+    var empty = null;
+    function addLocal() {
+      s.history.forEach(function (h) {
+        wrap.appendChild(UI.el("div", { class: "hist-row" }, [
+          UI.el("div", { class: "hist-w " + h.result, text: h.result }),
+          UI.el("div", { class: "hist-mode", text: (h.type ? h.type.toUpperCase() + " · " : "") + h.mode }),
+          UI.el("div", { class: "hist-word", text: (h.word || "—").toUpperCase() }),
+          UI.el("div", { class: "hist-when", text: timeAgo(h.when) + (h.eloDelta ? " · " + (h.eloDelta >= 0 ? "+" : "") + h.eloDelta + " ELO" : "") })
+        ]));
+      });
+    }
+    function addServer(rows) {
+      if (rows && rows.length && empty) { empty.remove(); empty = null; }
+      (rows || []).forEach(function (h) {
+        wrap.appendChild(UI.el("div", { class: "hist-row" }, [
+          UI.el("div", { class: "hist-w " + (h.result === "win" ? "W" : h.result === "loss" ? "L" : "D"), text: h.result.toUpperCase() }),
+          UI.el("div", { class: "hist-mode", text: "SERVER · " + h.mode.toUpperCase() + " · " + (h.opponent_name || "PLAYER") }),
+          UI.el("div", { class: "hist-word", text: h.reason.toUpperCase() }),
+          UI.el("div", { class: "hist-when", text: timeAgo(Date.parse(h.created_at) || Date.now()) + (h.elo_delta ? " · " + (h.elo_delta >= 0 ? "+" : "") + h.elo_delta + " ELO" : "") })
+        ]));
+      });
+    }
+    addLocal();
+    if (global.Supabase && Supabase.configured && Supabase.isReady() && Supabase.isAuthed() && Supabase.listMatchHistory) {
+      Supabase.listMatchHistory(50, 0, function (data) { if (data && data.history) addServer(data.history); });
+    }
+    if (!wrap.children.length) {
+      empty = UI.el("div", { class: "empty", html: '<span class="e-ico">' + UI.ICON.doc + '</span>No matches yet. Play a game!' });
+      wrap.appendChild(empty);
+    }
     return wrap;
   }
   function wordsTab(s) {

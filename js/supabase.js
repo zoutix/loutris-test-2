@@ -51,11 +51,6 @@
     userId = null;
     dirty = false;
     if (timer) { clearTimeout(timer); timer = null; }
-    pendingMatches.length = 0;
-  }
-
-  function flushPendingMatches() {
-    while (pendingMatches.length && state === "ready" && sb) doRecordMatch(pendingMatches.shift());
   }
 
   function init(cb) {
@@ -71,7 +66,6 @@
           if (u) {
             userId = u.id;
             state = "ready";
-            flushPendingMatches();
             if (dirty) schedule();
             if (cb) cb(userId);
           } else {
@@ -85,6 +79,7 @@
               if (!next || (userId && next.id !== userId)) clearSessionState();
               userId = next ? next.id : null;
               state = "ready";
+              if (!next && global.Net && global.Net.stopPresence) global.Net.stopPresence();
             });
           }
         })
@@ -105,7 +100,6 @@
         if (u) {
           userId = u.id;
           state = "ready";
-          flushPendingMatches();
           if (dirty) schedule();
           if (cb) cb({ ok: true, needsConfirm: false });
         } else {
@@ -125,7 +119,6 @@
         if (!u) { if (cb) cb({ ok: false, error: "Could not start a session." }); return; }
         userId = u.id;
         state = "ready";
-        flushPendingMatches();
         if (dirty) schedule();
         if (cb) cb({ ok: true });
       })
@@ -368,6 +361,9 @@
   function deleteFriendRequest(id, cb) {
     rpc("delete_friend_request", { p_request_id: id }, function (res) { if (cb) cb(!!(res.data && res.data.ok) && !res.error); });
   }
+  function removeFriend(friendId, cb) {
+    multiplayerRpc("remove_friend", { p_friend_id: friendId }, cb);
+  }
 
   // ---- Blue vs Red team war totals (public view) ----
   // cb({blue:{elo,count}, red:{elo,count}}) or null on error.
@@ -388,18 +384,95 @@
       .catch(function () { if (cb) cb(null); });
   }
 
-  // ---- match log ----
-  var pendingMatches = [];
-  function recordMatch(m) {
-    if (state === "off" || state === "error" || !m) return;
-    if (state !== "ready" || !sb) { pendingMatches.push(m); return; }
-    doRecordMatch(m);
+  // ---- authoritative multiplayer RPCs ----
+  function multiplayerRpc(name, params, cb) {
+    rpc(name, params, function (res) {
+      if (cb) cb(res.error ? null : res.data, res.error || null);
+    });
   }
-  function doRecordMatch(m) {
-    // Legacy client-authored match logs are intentionally not written. Ranked
-    // settlement is performed atomically by submit_match_guess/forfeit_match.
-    // Drop only this legacy item so it cannot block the queue indefinitely.
-    if (pendingMatches.length) doRecordMatch(pendingMatches.shift());
+
+  function joinMatchmaking(mode, length, requestId, cb) {
+    multiplayerRpc("join_matchmaking", { p_mode: mode, p_length: length || 5, p_request_id: requestId }, cb);
+  }
+  function cancelMatchmaking(requestId, cb) {
+    multiplayerRpc("cancel_matchmaking", { p_request_id: requestId || null }, cb);
+  }
+  function queueStatus(cb) { multiplayerRpc("get_queue_status", {}, cb); }
+  function getMatchState(matchId, cb) { multiplayerRpc("get_match_state", { p_match_id: matchId }, cb); }
+  function submitGuess(matchId, actionId, expectedRound, expectedRow, word, cb) {
+    multiplayerRpc("submit_guess", { p_match_id: matchId, p_action_id: actionId, p_expected_round: expectedRound, p_expected_row: expectedRow, p_guess: word }, cb);
+  }
+  function heartbeatMatch(matchId, connectionId, cb) {
+    multiplayerRpc("heartbeat_match", { p_match_id: matchId, p_connection_id: connectionId }, cb);
+  }
+  function markMatchDisconnected(matchId, connectionId, cb) {
+    multiplayerRpc("mark_match_disconnected", { p_match_id: matchId, p_connection_id: connectionId }, cb);
+  }
+  function setPresence(status, matchId, connectionId, cb) {
+    multiplayerRpc("set_presence", { p_state: status, p_match_id: matchId || null, p_connection_id: connectionId || null }, cb);
+  }
+  function forfeitOnlineMatch(matchId, actionId, cb) {
+    multiplayerRpc("forfeit_match", { p_match_id: matchId, p_action_id: actionId }, cb);
+  }
+  function listMatchHistory(limit, offset, cb) {
+    multiplayerRpc("list_match_history", { p_limit: limit || 50, p_offset: offset || 0 }, cb);
+  }
+  function sendMatchChallenge(targetId, mode, length, requestId, cb) {
+    multiplayerRpc("send_match_challenge", { p_to_id: targetId, p_mode: mode || "casual", p_length: length || 5, p_request_id: requestId }, cb);
+  }
+  function respondMatchChallenge(challengeId, accept, cb) {
+    multiplayerRpc("respond_match_challenge", { p_challenge_id: challengeId, p_accept: !!accept }, cb);
+  }
+  function cancelMatchChallenge(challengeId, cb) {
+    multiplayerRpc("cancel_match_challenge", { p_challenge_id: challengeId }, cb);
+  }
+  function requestRematch(matchId, requestId, cb) {
+    multiplayerRpc("request_rematch", { p_match_id: matchId, p_request_id: requestId }, cb);
+  }
+  function activeMatch(cb) {
+    if (state !== "ready" || !userId || !sb) { if (cb) cb(null); return; }
+    sb.from("match_players").select("match_id").eq("user_id", userId).eq("active", true).limit(1).maybeSingle()
+      .then(function (res) { if (res.error || !res.data || !res.data.match_id) { if (cb) cb(null); return; } getMatchState(res.data.match_id, function (data) { if (cb) cb(data); }); })
+      .catch(function () { if (cb) cb(null); });
+  }
+  function listFriends(cb) {
+    if (state !== "ready" || !userId || !sb) { if (cb) cb(null); return; }
+    sb.from("friends").select("friend_id").eq("user_id", userId)
+      .then(function (res) {
+        if (res.error || !res.data) { if (cb) cb(null); return; }
+        var ids = res.data.map(function (row) { return row.friend_id; });
+        if (!ids.length) { if (cb) cb([]); return; }
+        sb.from("usernames").select("id,username,avatar,elo,team").in("id", ids)
+          .then(function (players) {
+            if (players.error || !players.data) { if (cb) cb(null); return; }
+            sb.from("player_presence_public").select("user_id,state").in("user_id", ids)
+              .then(function (presence) {
+                var states = {};
+                (presence.data || []).forEach(function (row) { states[row.user_id] = row.state; });
+                if (cb) cb(players.data.map(function (p) { return { id: p.id, name: p.username || "PLAYER", avatar: p.avatar || "LX", elo: p.elo || 0, team: p.team || null, status: states[p.id] || "offline" }; }));
+              }).catch(function () { if (cb) cb(players.data.map(function (p) { return { id: p.id, name: p.username || "PLAYER", avatar: p.avatar || "LX", elo: p.elo || 0, team: p.team || null, status: "offline" }; })); });
+          }).catch(function () { if (cb) cb(null); });
+      }).catch(function () { if (cb) cb(null); });
+  }
+  function onlineCount(cb) {
+    if (state !== "ready" || !sb) { if (cb) cb(0); return; }
+    sb.from("player_presence_public").select("user_id", { count: "exact", head: true }).then(function (res) { if (cb) cb(res.error ? 0 : (res.count || 0)); }).catch(function () { if (cb) cb(0); });
+  }
+  function subscribeMatch(matchId, onEvent, onStatus) {
+    if (state !== "ready" || !sb || !matchId) { if (onStatus) onStatus("offline"); return function () {}; }
+    var channel = sb.channel("loutris-match-" + matchId, { config: { broadcast: { self: false }, presence: { key: userId } } });
+    channel.on("postgres_changes", { event: "INSERT", schema: "public", table: "match_events", filter: "match_id=eq." + matchId }, function (payload) { if (onEvent) onEvent(payload && payload.new); });
+    channel.on("postgres_changes", { event: "UPDATE", schema: "public", table: "player_presence", filter: "match_id=eq." + matchId }, function (payload) { if (onEvent) onEvent({ event_type: "presence", payload: payload && payload.new }); });
+    channel.subscribe(function (status) { if (onStatus) onStatus(status); });
+    return function () { try { sb.removeChannel(channel); } catch (e) {} };
+  }
+  function subscribeChallenges(onEvent, onStatus) {
+    if (state !== "ready" || !sb || !userId) { if (onStatus) onStatus("offline"); return function () {}; }
+    var channel = sb.channel("loutris-challenges-" + userId);
+    channel.on("postgres_changes", { event: "INSERT", schema: "public", table: "match_challenges", filter: "to_id=eq." + userId }, function (payload) { if (onEvent) onEvent(payload && payload.new); });
+    channel.on("postgres_changes", { event: "UPDATE", schema: "public", table: "match_challenges", filter: "from_id=eq." + userId }, function (payload) { if (onEvent) onEvent(payload && payload.new); });
+    channel.subscribe(function (status) { if (onStatus) onStatus(status); });
+    return function () { try { sb.removeChannel(channel); } catch (e) {} };
   }
 
   // ---- auth provider detection: "google" or null (email/offline) ----
@@ -437,19 +510,18 @@
     signIn: signIn,
     signOut: signOut,
     isAuthed: isAuthed,
+    userId: function () { return userId; },
     leaderboard: leaderboard,
     myStanding: myStanding,
     teamStats: teamStats,
-    recordMatch: recordMatch,
     isNameTaken: isNameTaken,
     findPlayer: findPlayer,
     sendFriendRequestCloud: sendFriendRequestCloud,
     listFriendRequests: listFriendRequests,
     respondFriendRequest: respondFriendRequest,
     deleteFriendRequest: deleteFriendRequest,
+    removeFriend: removeFriend,
     provider: provider,
-    rpc: rpc,
-    rawClient: function () { return state === "ready" && sb && userId ? sb : null; },
     saveProfileSettings: function (profile, settings, cb) {
       profile = profile || {};
       rpc("save_profile_settings", {
@@ -460,10 +532,25 @@
         p_settings: settings || {}
       }, function (res) { if (cb) cb(!res.error, res); });
     },
-    startRankedMatch: function (opponentId, length, cb) { rpc("start_ranked_match", { p_opponent: opponentId, p_length: length || 5 }, cb); },
-    getMatchState: function (matchId, cb) { rpc("get_match_state", { p_match_id: matchId }, cb); },
-    submitMatchGuess: function (matchId, actionId, word, cb) { rpc("submit_match_guess", { p_match_id: matchId, p_action_id: actionId, p_word: word }, cb); },
-    forfeitMatch: function (matchId, actionId, cb) { rpc("forfeit_match", { p_match_id: matchId, p_action_id: actionId }, cb); },
+    getMatchState: getMatchState,
+    joinMatchmaking: joinMatchmaking,
+    cancelMatchmaking: cancelMatchmaking,
+    queueStatus: queueStatus,
+    submitGuess: submitGuess,
+    heartbeatMatch: heartbeatMatch,
+    markMatchDisconnected: markMatchDisconnected,
+    setPresence: setPresence,
+    forfeitOnlineMatch: forfeitOnlineMatch,
+    activeMatch: activeMatch,
+    listMatchHistory: listMatchHistory,
+    listFriends: listFriends,
+    sendMatchChallenge: sendMatchChallenge,
+    respondMatchChallenge: respondMatchChallenge,
+    cancelMatchChallenge: cancelMatchChallenge,
+    requestRematch: requestRematch,
+    onlineCount: onlineCount,
+    subscribeMatch: subscribeMatch,
+    subscribeChallenges: subscribeChallenges,
     lastError: function () { return lastError; }
   };
 })(window);

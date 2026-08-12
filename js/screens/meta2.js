@@ -128,9 +128,9 @@
       Store.patch(function (st) {
         rows.forEach(function (r) {
           if (r.status === "accepted") {
-            if (!st.friends.some(function (f) { return f.name === r.name; })) {
-              st.friends.push({ name: r.name, status: "offline", elo: r.elo, avatar: r.avatar || r.name.slice(0, 2) });
-            }
+            var accepted = st.friends.filter(function (f) { return f.id === r.otherId || f.name === r.name; })[0];
+            if (accepted) { accepted.id = r.otherId; accepted.name = r.name; accepted.status = "online"; accepted.elo = r.elo; accepted.avatar = r.avatar || r.name.slice(0, 2); }
+            else st.friends.push({ id: r.otherId, name: r.name, status: "online", elo: r.elo, avatar: r.avatar || r.name.slice(0, 2) });
             st.friendOutgoing = st.friendOutgoing.filter(function (x) { return x.name !== r.name; });
             st.friendIncoming = st.friendIncoming.filter(function (x) { return x.name !== r.name; });
           } else if (r.status === "pending" && r.incoming) {
@@ -144,7 +144,18 @@
           }
         });
       });
-      if (done) done(fetched);
+      Supabase.listFriends(function (cloudFriends) {
+        if (cloudFriends) {
+          Store.patch(function (st) {
+            cloudFriends.forEach(function (friend) {
+              var existing = st.friends.filter(function (item) { return item.id === friend.id || item.name === friend.name; })[0];
+              if (existing) { existing.id = friend.id; existing.name = friend.name; existing.status = friend.status; existing.elo = friend.elo; existing.avatar = friend.avatar; }
+              else st.friends.push({ id: friend.id, name: friend.name, status: friend.status, elo: friend.elo, avatar: friend.avatar });
+            });
+          });
+        }
+        if (done) done(fetched || !!cloudFriends);
+      });
     });
   }
   function friends() {
@@ -161,22 +172,14 @@
         var raw = inp.value; inp.value = "";
         var name = raw.toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 14);
         if (!name) { UI.toast("Enter a username.", "error"); Audio.play("error"); return; }
-        var finishAdd = function (res) {
-          Audio.play("click"); UI.toast("Request sent to " + res.name, "gold");
-          if (global.Net) Net.sendFriendRequestCrossTab(res.name, Store.get().profile.name);
-          UI.pop(); setTimeout(friends, 280);
-        };
-        var local = Store.sendFriendRequest(name);
-        if (local.ok) { finishAdd(local); return; }
-        if (local.reason.indexOf("doesn't exist") === -1) { UI.toast(local.reason, "error"); Audio.play("error"); return; }
-        // not on this device — verify against the cloud
-        if (!global.Supabase || !Supabase.configured || !Supabase.isReady()) { UI.toast("Can't check the cloud — try again when connected.", "error"); Audio.play("error"); return; }
+        if (!global.Supabase || !Supabase.configured || !Supabase.isReady() || !Supabase.isAuthed()) { UI.toast("Reconnect before adding a friend.", "error"); Audio.play("error"); return; }
         Supabase.findPlayer(name, function (found) {
           if (!found) { UI.toast(name + " doesn't exist.", "error"); Audio.play("error"); return; }
           Supabase.sendFriendRequestCloud(found, function (ok) {
             if (!ok) { UI.toast("Could not send the request — check your connection.", "error"); Audio.play("error"); return; }
             var res = Store.sendFriendRequestCloud(found.username, found);
-            finishAdd(res);
+            Audio.play("click"); UI.toast("Request sent to " + res.name, "gold");
+            UI.pop(); setTimeout(friends, 280);
           });
         });
       } })
@@ -193,7 +196,6 @@
           UI.button("ACCEPT", { sm: true, primary: true, onclick: function () {
             var proceed = function () {
               Store.acceptFriendRequest(req.id);
-              if (global.Net && req.from) Net.sendFriendAccept(req.from, req.name);
               Audio.play("join"); UI.toast("You are now friends with " + req.name, "success");
               UI.pop(); setTimeout(friends, 280);
             };
@@ -203,7 +205,6 @@
           UI.button("DECLINE", { sm: true, danger: true, onclick: function () {
             var proceed = function () {
               Store.rejectFriendRequest(req.id);
-              if (global.Net && req.from) Net.sendFriendReject(req.from, req.name);
               Audio.play("click");
               UI.pop(); setTimeout(friends, 280);
             };
@@ -241,8 +242,15 @@
       var row = UI.el("div", { class: "friend-row" }, [
         H.avatarNode({ avatar: f.avatar }, 44),
         UI.el("div", { class: "fr-main" }, [UI.el("div", { class: "fr-name", text: f.name }), UI.el("div", { class: "fr-status", text: f.status + " · " + f.elo + " ELO" })]),
-        UI.button("INVITE", { sm: true, onclick: function () { UI.toast("Party invite sent to " + f.name, "success"); Audio.play("join"); } }),
-        UI.button("REMOVE", { sm: true, danger: true, onclick: function () { Store.patch(function (st) { st.friends = st.friends.filter(function (x) { return x.name !== f.name; }); }); UI.pop(); setTimeout(friends, 280); } })
+        UI.button("INVITE", { sm: true, onclick: function () { if (!f.id) { UI.toast("Refresh your friends list first.", "info"); return; } Net.challenge(f.id, "casual", 5, function (data, error) { if (error || !data || data.ok === false) { UI.toast("Could not send the challenge.", "error"); return; } UI.toast("Challenge sent to " + f.name, "success"); Audio.play("join"); }); } }),
+        UI.button("REMOVE", { sm: true, danger: true, onclick: function () {
+          if (!f.id || !Supabase || !Supabase.removeFriend) { UI.toast("Refresh your friends list first.", "info"); return; }
+          Supabase.removeFriend(f.id, function (data, error) {
+            if (error || !data || data.ok === false) { UI.toast("Could not update your friends list.", "error"); return; }
+            Store.patch(function (st) { st.friends = st.friends.filter(function (x) { return x.id !== f.id; }); });
+            UI.pop(); setTimeout(friends, 280);
+          });
+        } })
       ]);
       if (f.status === "online") row.querySelector(".pf-av").classList.add("online");
       scr._body.appendChild(row);
