@@ -621,7 +621,7 @@ button,
 #mode-classic {
   grid-column: 2;
   grid-row: 1;
-  background-image: url('../assets/classic-card.png?v=8');
+  background-image: url('../assets/classic-card.png?v=10');
   background-position: center 42%;
   background-size: cover;
   background-color: rgba(15, 24, 23, .38);
@@ -640,7 +640,7 @@ button,
 #mode-daily {
   grid-column: 2;
   grid-row: 2;
-  background-image: url('../assets/daily-word-card.png?v=7');
+  background-image: url('../assets/daily-word-card.png?v=11');
   background-position: center 44%;
   background-size: cover;
   background-color: rgba(18, 20, 25, .4);

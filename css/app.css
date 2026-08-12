@@ -350,10 +350,10 @@ svg{display:block}
 .mode.ranked-duel{background:linear-gradient(160deg,#6FC8FF,#2B83E6 58%,#17549E)}
 
 /* key art on the shell cards */
-#mode-classic{background:url('../assets/classic-card.png?v=8') center/cover no-repeat}
+#mode-classic{background:url('../assets/classic-card.png?v=10') center/cover no-repeat}
 #mode-multi{background:url('../assets/duel-card.png?v=6') center/cover no-repeat}
 #mode-daily{
-  background:url('../assets/daily-word-card.png?v=7') center/cover no-repeat;
+  background:url('../assets/daily-word-card.png?v=11') center/cover no-repeat;
 }
 
 .mode .m-head{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;flex:none}

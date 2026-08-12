@@ -118,20 +118,11 @@
     var need = Store.levelNeed(s.profile.level);
     setStyle("#profile-xp-bar > i", "width", Math.min(100, (s.profile.xp / need) * 100) + "%");
     setText("#profile-xp-text", s.profile.xp.toLocaleString() + " / " + need.toLocaleString());
-    // season pass mini
-    var track = Data.seasonTrack();
-    setText("#sp-tier", String(s.season.tier));
-    setText("#sp-tiername", tierName(s.season.tier));
-    setText("#sp-xp", s.season.xp + " XP");
-    var nextXp = track[s.season.tier - 1] ? track[s.season.tier - 1].xp : s.season.xp + 480;
-    setStyle("#sp-bar > i", "width", Math.min(100, (s.season.xp / nextXp) * 100) + "%");
     // missions mini (left panel) — render from quests
     renderHomeMissions(s);
     // notification dot
     var nb = UI.$("#btn-notifs");
     if (nb) nb.classList.toggle("has-notif", (s.notifications || []).length > 0);
-    // chests mini
-    renderHomeChests(s);
     // leaderboard mini
     renderHomeLeaderboard(s);
     // rank card (no tier names anymore)
@@ -189,8 +180,6 @@
     setText("#nav-friends .lbl-count", n > 0 ? String(n) : "");
   }
 
-  function tierName(t) { if (t >= 45) return "CROWN LEGEND"; if (t >= 30) return "CROWN GUARDIAN"; if (t >= 15) return "CROWN KNIGHT"; return "CROWN SQUIRE"; }
-
   function countClaimableQuests(s) {
     var n = 0; ["daily", "weekly", "monthly"].forEach(function (b) { var q = s.quests[b] || {}; Object.keys(q).forEach(function (id) { if (q[id].done && !s.quests.claimed[id]) n++; }); });
     return n;
@@ -212,26 +201,6 @@
       ]));
     });
   }
-  function renderHomeChests(s) {
-    var box = UI.$("#home-chests"); if (!box) return;
-    UI.clear(box);
-    s.chests.slice(0, 3).forEach(function (ch) {
-      var ready = ch.readyAt <= Date.now();
-      var node = UI.el("div", { class: "chest" + (ready ? " ready" : ""), onclick: function () { if (ready) { MetaScreen.chests(); } else { UI.toast("Chest still unlocking", "info", "⏳"); } } }, [
-        UI.el("div", { class: "c-ico", html: chestMiniSvg(ch.rarity) }),
-        UI.el("div", { class: "c-lbl", text: ch.rarity.toUpperCase() }),
-        UI.el("div", { class: "timer", text: ready ? "READY" : fmtCountdownShort(ch.readyAt - Date.now()), id: "chest-timer-" + ch.id })
-      ]);
-      box.appendChild(node);
-    });
-  }
-  function chestMiniSvg(rarity) {
-     var colors = { golden: ["#C3DDFF", "#173A83", "#4E8FFF"], azure: ["#DCEAFF", "#244B93", "#6BA4FF"], royal: ["#B9C9FF", "#334D9C", "#799AFF"] };
-    var c = colors[rarity] || colors.azure;
-    return '<svg viewBox="0 0 48 48" fill="none"><defs><linearGradient id="hm' + rarity + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + c[0] + '"/><stop offset="1" stop-color="' + c[1] + '"/></linearGradient><linearGradient id="hml' + rarity + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + c[0] + '"/><stop offset="1" stop-color="' + c[2] + '"/></linearGradient></defs><rect x="6" y="16" width="36" height="26" rx="4" fill="url(#hm' + rarity + ')" stroke="' + c[2] + '" stroke-width="1.5"/><path d="M6 24h36M24 16v26" stroke="' + c[1] + '" stroke-width="1.5"/><path d="M14 16c0-10 8-14 10-14s10 4 10 14" fill="url(#hml' + rarity + ')" stroke="' + c[2] + '" stroke-width="1.5"/><circle cx="24" cy="29" r="4" fill="#FFF1C9" stroke="#C07A10" stroke-width="1"/><rect x="22" y="29" width="4" height="11" fill="#5A45D8"/></svg>';
-  }
-  function fmtCountdownShort(ms) { if (ms <= 0) return "READY"; var h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), s = Math.floor((ms % 60000) / 1000); return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s; }
-
   function renderHomeLeaderboard(s) {
     var box = UI.$("#home-leaderboard"); if (!box) return;
     var paint = function (rows) {
@@ -391,9 +360,6 @@
   function startHomeTimers() {
     stopHomeTimers();
     homeTimers.push(setInterval(function () {
-      // chest countdowns
-      var s = Store.get();
-      s.chests.forEach(function (ch) { var t = UI.$("#chest-timer-" + ch.id); if (t) { var left = ch.readyAt - Date.now(); t.textContent = left <= 0 ? "READY" : fmtCountdownShort(left); if (left <= 0) t.parentElement.classList.add("ready"); } });
       // daily streak countdown
       tickDailyStreak();
       // online count
@@ -424,11 +390,6 @@
     window.addEventListener("loutris:home", function () { activateNav("nav-home"); });
     on("#nav-leaderboard", "click", function () { MetaScreen.leaderboard(); activateNav("nav-leaderboard"); });
     on("#nav-quests", "click", function () { MetaScreen.quests(); activateNav("nav-quests"); });
-    on("#nav-battlepass", "click", function () {
-      if (global.BattlePassScreen && BattlePassScreen.open) BattlePassScreen.open();
-      else UI.toast("Battle Pass is unavailable.", "error");
-      activateNav("nav-battlepass");
-    });
     on("#nav-statistics", "click", function () {
       if ((Store.get().stats.matchesPlayed || 0) < 10) { UI.toast("Play 10 games to unlock your records", "info"); Audio.play("error"); return; }
       MetaScreen.statistics(); activateNav("nav-statistics");
@@ -458,7 +419,7 @@
 
     // global hover sounds
     document.addEventListener("mouseover", function (e) {
-      if (e.target.closest && (e.target.closest(".nav-item, .btn, .key, .chip, .sub-btn, .mode, .icon-btn, .coin-pill, .tab, .lp-link, .glink"))) {
+      if (e.target.closest && (e.target.closest(".nav-item, .btn, .key, .chip, .sub-btn, .mode, .icon-btn, .tab, .lp-link, .glink"))) {
         Audio.play("hover");
       }
     });

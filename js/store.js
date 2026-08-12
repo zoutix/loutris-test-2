@@ -7,7 +7,6 @@
   "use strict";
 
   var KEY = "loutris_save_v1";
-  var CUR = { coins: "coins", gems: "gems", prem: "prem" };
   var memStore = null; // fallback if localStorage unavailable
   var PATREON_URL = "https://patreon.com/Loutris?utm_medium=unknown&utm_source=join_link&utm_campaign=creatorshare_creator&utm_content=copyLink";
   var lsOk = (function () {
@@ -30,7 +29,6 @@
         team: null, // "blue" | "red" | null — permanent, assigned once
         teamBadges: [] // { season, team } season-winner badges
       },
-      currency: { coins: 24580, gems: 1420, prem: 980 },
       ranked: { elo: 300, peakElo: 300, rankedPlayed: 0, rankedWins: 0, season: 1 },
       stats: {
         wins: 0, losses: 0, perfectSolves: 0, currentStreak: 0, bestStreak: 0,
@@ -41,14 +39,7 @@
       },
       achievements: {}, // id -> unlock timestamp
       inventory: { owned: {}, equipped: {} }, // owned[itemId]=true
-      season: { premium: false, tier: 1, xp: 0, claimedFree: {}, claimedPrem: {} },
       quests: { daily: {}, weekly: {}, monthly: {}, refreshedDaily: null, refreshedWeekly: null, refreshedMonthly: null, claimed: {} },
-      chests: [
-        { id: "c1", rarity: "golden", readyAt: 0, opened: false },
-        { id: "c2", rarity: "azure", readyAt: Date.now() + 1000 * 60 * 60 * 2, opened: false },
-        { id: "c3", rarity: "royal", readyAt: Date.now() + 1000 * 60 * 60 * 8, opened: false }
-      ],
-      chestSlots: 3,
       friends: [],
       friendOutgoing: [], // {id, name, when}
       friendIncoming: [], // {id, name, from, when}
@@ -161,7 +152,7 @@
   function applyCloudSnapshot(snapshot) {
     if (!snapshot || typeof snapshot !== "object") return;
     patch(function (s) {
-      var p = snapshot.profile || {}, r = snapshot.ranked || {}, st = snapshot.stats || {}, c = snapshot.currency || {};
+      var p = snapshot.profile || {}, r = snapshot.ranked || {}, st = snapshot.stats || {};
       s.authed = true;
       s.authMethod = snapshot.authMethod || s.authMethod || "email";
       if (p.name) s.profile.name = p.name;
@@ -175,8 +166,6 @@
       if (r.rankedPlayed != null) s.stats.rankedPlayed = r.rankedPlayed;
       if (r.rankedWins != null) s.ranked.rankedWins = r.rankedWins;
       ["wins", "losses", "draws", "currentStreak", "bestStreak", "matchesPlayed"].forEach(function (key) { if (st[key] != null) s.stats[key] = st[key]; });
-      if (c.coins != null) s.currency.coins = c.coins;
-      if (c.gems != null) s.currency.gems = c.gems;
       if (snapshot.settings) s.settings = mergeDefaults(snapshot.settings, s.settings);
     });
   }
@@ -187,29 +176,11 @@
   function notify() { for (var i = 0; i < listeners.length; i++) try { listeners[i](state); } catch (e) {} }
 
   // ---- domain helpers ----
-  function addCurrency(cur, amount) {
-    if (!Object.prototype.hasOwnProperty.call(CUR, cur) || !Number.isFinite(amount) || amount <= 0) return false;
-    patch(function (s) { s.currency[cur] = (s.currency[cur] || 0) + Math.floor(amount); });
-    return true;
-  }
-  function spendCurrency(cur, amount) {
-    if (!Object.prototype.hasOwnProperty.call(CUR, cur) || !Number.isFinite(amount) || amount <= 0) return false;
-    var s = get();
-    if ((s.currency[cur] || 0) < amount) return false;
-    patch(function (st) { st.currency[cur] -= Math.floor(amount); });
-    return true;
-  }
   function addXp(amount) {
     if (!Number.isFinite(amount) || amount <= 0) return false;
     patch(function (s) {
       s.profile.xp += amount;
       s.profile.totalXp = (s.profile.totalXp || 0) + amount;
-      s.season.xp += amount;
-      // season tier progression
-      var track = Data.seasonTrack();
-      while (s.season.tier < Data.SEASON_MAX_TIER && s.season.xp >= track[s.season.tier - 1].xp + (s.season.tier > 1 ? track[s.season.tier - 2].xp : 0)) {
-        s.season.tier++;
-      }
       // player level
       var need = levelNeed(s.profile.level);
       while (s.profile.xp >= need) { s.profile.xp -= need; s.profile.level++; need = levelNeed(s.profile.level); if (global.Audio) Audio.play("levelUp"); }
@@ -297,7 +268,7 @@
   }
   function checkAchievements() {
     patch(function (s) {
-      var st = Object.assign({}, s.stats, { coins: s.currency.coins, level: s.profile.level });
+      var st = Object.assign({}, s.stats, { level: s.profile.level });
       Data.ACHIEVEMENTS.forEach(function (a) {
         if (!s.achievements[a.id]) { try { if (a.cond(st)) { s.achievements[a.id] = Date.now(); global.UI && UI.toast("Achievement unlocked: " + a.name, "gold"); Audio.play("reward"); } } catch (e) {} }
       });
@@ -519,7 +490,7 @@
 
   global.Store = {
     load: load, save: save, get: get, patch: patch, reset: reset, replace: replace, applyCloudSnapshot: applyCloudSnapshot, subscribe: subscribe,
-    addCurrency: addCurrency, spendCurrency: spendCurrency, addXp: addXp, levelNeed: levelNeed,
+    addXp: addXp, levelNeed: levelNeed,
     recordMatch: recordMatch, checkAchievements: checkAchievements,
     pushNotification: pushNotification, clearNotification: clearNotification,
     sendFriendRequest: sendFriendRequest,

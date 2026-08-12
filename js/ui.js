@@ -44,7 +44,6 @@
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-10"/></svg>',
-    coin: '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="url(#coinG)" stroke="#C07A10" stroke-width="1"/><circle cx="12" cy="12" r="7" fill="none" stroke="#FFF1C9" stroke-width="1.2" opacity="0.7"/><defs><radialGradient id="coinG" cx="30%" cy="30%"><stop offset="0" stop-color="#FFF1C9"/><stop offset="100%" stop-color="#FF9E1B"/></radialGradient></defs></svg>',
     gem: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 2l9 7-9 13-9-13z" fill="url(#gemG)" stroke="#1C86EE" stroke-width="1"/><path d="M3 9h18" stroke="#7BE3FF" stroke-width="1"/><defs><linearGradient id="gemG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7BE3FF"/><stop offset="100%" stop-color="#1C86EE"/></linearGradient></defs></svg>',
     star: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.8 6.4L22 9.5l-5.2 5.1L18 22 12 18.5 6 22l1.2-7.4L2 9.5l7.2-1.1z"/></svg>',
     user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4.5"/><path d="M4 21c0-4.5 3.5-7.5 8-7.5s8 3 8 7.5"/></svg>',
@@ -231,10 +230,6 @@
     b.appendChild(el("i", { style: { width: Math.max(0, Math.min(100, pct)) + "%" } }));
     return b;
   }
-  function priceTag(cur, amount) {
-    var cls = "price"; if (cur === "gems") cls += " gem"; if (cur === "prem") cls += " prem";
-    return el("div", { class: cls, html: '<span class="pi"></span><span>' + (typeof amount === "number" ? amount.toLocaleString() : amount) + "</span>" });
-  }
 
   // ---- FX helper: spawn a temporary full-screen veil (e.g. result, chest) ----
   function veil(content, opts) {
@@ -251,7 +246,7 @@
     toast: toast, modal: modal, confirm: confirm,
     push: push, pop: pop, popAll: popAll, isTop: isTop, depth: depth, screen: screen,
     confetti: confetti, flash: flash, shake: shake,
-    button: button, gcard: gcard, progressBar: progressBar, priceTag: priceTag, veil: veil
+    button: button, gcard: gcard, progressBar: progressBar, veil: veil
   };
   // expose query helpers globally so screen modules can use bare $ / $$
   global.$ = $;

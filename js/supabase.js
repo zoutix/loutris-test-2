@@ -154,7 +154,7 @@
   function pull(cb) {
     if (state !== "ready" || !userId) { if (cb) cb(null); return; }
     sb.from("profiles")
-      .select("id,username,display_name,avatar,country,team,elo,peak_elo,season_elo,season,wins,losses,draws,streak,best_streak,placement_done,xp,level,coins,gems,games_played,settings,updated_at")
+      .select("id,username,display_name,avatar,country,team,elo,peak_elo,season_elo,season,wins,losses,draws,streak,best_streak,placement_done,xp,level,games_played,settings,updated_at")
       .eq("id", userId)
       .maybeSingle()
       .then(function (res) {
@@ -168,7 +168,6 @@
           profile: { name: row.username || row.display_name || "PLAYER", avatar: row.avatar || "LX", country: row.country || null, team: row.team || null, level: row.level || 1, xp: row.xp || 0, totalXp: row.xp || 0 },
           ranked: { elo: row.elo || 0, peakElo: row.peak_elo || row.elo || 0, seasonElo: row.season_elo || row.elo || 0, season: row.season || 1, rankedPlayed: row.games_played || 0, rankedWins: row.wins || 0 },
           stats: { wins: row.wins || 0, losses: row.losses || 0, draws: row.draws || 0, currentStreak: row.streak || 0, bestStreak: row.best_streak || 0, matchesPlayed: row.games_played || 0 },
-          currency: { coins: row.coins || 0, gems: row.gems || 0, prem: 0 },
           settings: row.settings || {}
         });
       })
@@ -370,16 +369,6 @@
     rpc("delete_friend_request", { p_request_id: id }, function (res) { if (cb) cb(!!(res.data && res.data.ok) && !res.error); });
   }
 
-  // ---- friends list → friends table (own rows) ----
-  function syncFriends() {
-    // Friends are server-owned and are changed only by friend-request RPCs.
-  }
-
-  // ---- owned cosmetics → inventory table (own rows) ----
-  function syncInventory() {
-    // Inventory is server-owned and is granted only by atomic reward RPCs.
-  }
-
   // ---- Blue vs Red team war totals (public view) ----
   // cb({blue:{elo,count}, red:{elo,count}}) or null on error.
   function teamStats(cb) {
@@ -458,8 +447,6 @@
     listFriendRequests: listFriendRequests,
     respondFriendRequest: respondFriendRequest,
     deleteFriendRequest: deleteFriendRequest,
-    syncFriends: syncFriends,
-    syncInventory: syncInventory,
     provider: provider,
     rpc: rpc,
     rawClient: function () { return state === "ready" && sb && userId ? sb : null; },

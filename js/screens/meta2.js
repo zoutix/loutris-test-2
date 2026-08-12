@@ -331,16 +331,6 @@
       var q = s.quests[b] || {};
       Object.keys(q).forEach(function (id) { var d = q[id]; if (d.done && !s.quests.claimed[id]) { any = true; scr._body.appendChild(UI.el("div", { class: "quest-card done" }, [UI.el("div", { class: "q-head" }, [UI.el("div", { class: "q-name", text: d.name }), UI.el("div", { class: "q-reward", text: "+" + d.xp + " XP" })]), UI.el("div", { class: "tc", style: { "margin-top": "8px" } }, [UI.button("CLAIM", { gold: true, sm: true, onclick: function () { H.claimQuest(id, d); } })])])); } });
     });
-    var readyChests = s.chests.filter(function (c) { return c.readyAt <= Date.now(); });
-    if (readyChests.length) {
-      any = true; scr._body.appendChild(UI.el("div", { class: "gtitle", style: { margin: "14px 0 10px" }, text: "READY CHESTS" }));
-      var row = UI.el("div", { class: "flex gap12" });
-      readyChests.forEach(function (ch) { row.appendChild(UI.el("div", { class: "gcard", style: { padding: "14px", "text-align": "center", cursor: "pointer" }, onclick: function () { UI.pop(); setTimeout(M.chests, 280); } }, [H.chestSvg(ch.rarity, 60), UI.el("div", { class: "mute", style: { "margin-top": "6px" }, text: "Tap to open" })])); });
-      scr._body.appendChild(row);
-    }
-    var track = Data.seasonTrack();
-    var seasonClaims = track.filter(function (t) { return s.season.tier >= t.tier && !s.season.claimedFree[t.tier]; });
-    if (seasonClaims.length) { any = true; scr._body.appendChild(UI.el("div", { class: "gtitle", style: { margin: "14px 0 10px" }, text: "SEASON PASS REWARDS" })); scr._body.appendChild(UI.el("div", { class: "mute", html: 'You have <b>' + seasonClaims.length + '</b> unclaimed season rewards. <span class="glink">Open Season Pass ›</span>', onclick: function () { UI.pop(); setTimeout(M.seasonPass, 280); } })); }
     if (!any) scr._body.appendChild(UI.el("div", { class: "empty", html: '<span class="e-ico">' + UI.ICON.gift + '</span>No rewards to claim right now. Play matches to earn more!' }));
     UI.push(scr);
   }
@@ -371,8 +361,8 @@
   function collection() {
     var s = Store.get();
     var scr = UI.screen({ title: "COLLECTION", sub: "Your cosmetics" });
-    var total = Data.allShopItems().length, owned = Object.keys(s.inventory.owned).length + 6;
-    scr._body.appendChild(UI.el("div", { class: "mute", style: { "margin-bottom": "14px" }, text: owned + " / " + total + " items collected" }));
+    var owned = Object.keys(s.inventory.owned).length;
+    scr._body.appendChild(UI.el("div", { class: "mute", style: { "margin-bottom": "14px" }, text: owned + " items collected" }));
     scr._body.appendChild(M._collectionTab(s));
     UI.push(scr);
   }

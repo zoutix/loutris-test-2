@@ -2,7 +2,7 @@
 -- LOUTRIS — production schema
 -- Run once in: Dashboard → SQL Editor → New query → Run
 -- Covers accounts, ranked stats, matches, leaderboards, team war,
--- friends, inventory. The full game state blob also lives on profiles.
+-- friends. The full game state blob also lives on profiles.
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -27,8 +27,6 @@ create table if not exists public.profiles (
   placement_done boolean not null default false,
   xp int not null default 0,
   level int not null default 1,
-  coins int not null default 0,
-  gems int not null default 0,
   team_contribution int not null default 0,
   games_played int not null default 0,
   settings jsonb not null default '{}'::jsonb,
@@ -166,34 +164,6 @@ create index if not exists friends_user_idx on public.friends (user_id);
 revoke insert, update, delete on public.friends from anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- INVENTORY — owned cosmetics
--- ---------------------------------------------------------------------
-create table if not exists public.inventory (
-  user_id uuid not null references auth.users(id) on delete cascade,
-  item_id text not null,
-  acquired_at timestamptz not null default now(),
-  primary key (user_id, item_id)
-);
-
-alter table public.inventory enable row level security;
-
-drop policy if exists "inventory_select_own" on public.inventory;
-create policy "inventory_select_own" on public.inventory
-  for select using (auth.uid() = user_id);
-
-drop policy if exists "inventory_insert_own" on public.inventory;
-create policy "inventory_insert_own" on public.inventory
-  for insert with check (auth.uid() = user_id);
-
-drop policy if exists "inventory_delete_own" on public.inventory;
-create policy "inventory_delete_own" on public.inventory
-  for delete using (auth.uid() = user_id);
-
-create index if not exists inventory_user_idx on public.inventory (user_id);
-
-revoke insert, update, delete on public.inventory from anon, authenticated;
-
--- ---------------------------------------------------------------------
 -- LEADERBOARDS — real data, public read-only.
 -- Views are security-definer: they expose ONLY the whitelisted columns
 -- below, never the private state blob.
@@ -298,9 +268,9 @@ grant select on public.team_stats to anon, authenticated;
 -- =====================================================================
 -- SECURITY HARDENING — authoritative writes and ranked match state
 -- =====================================================================
--- The browser is an untrusted client. Progression, wallets, inventory,
--- match outcomes, and ranked values are server-owned and can only change
--- through the functions below.
+-- The browser is an untrusted client. Progression, match outcomes,
+-- and ranked values are server-owned and can only change through the
+-- functions below.
 
 revoke insert, update, delete on public.profiles from anon, authenticated;
 grant select on public.profiles to authenticated;
@@ -313,7 +283,6 @@ alter table public.profiles
   drop constraint if exists profiles_season_elo_nonnegative,
   drop constraint if exists profiles_xp_nonnegative,
   drop constraint if exists profiles_level_positive,
-  drop constraint if exists profiles_currency_nonnegative,
   drop constraint if exists profiles_stats_nonnegative;
 
 alter table public.profiles
@@ -322,7 +291,6 @@ alter table public.profiles
   add constraint profiles_season_elo_nonnegative check (season_elo >= 0),
   add constraint profiles_xp_nonnegative check (xp >= 0),
   add constraint profiles_level_positive check (level >= 1),
-  add constraint profiles_currency_nonnegative check (coins >= 0 and gems >= 0),
   add constraint profiles_stats_nonnegative check (wins >= 0 and losses >= 0 and draws >= 0 and games_played >= 0);
 
 create table if not exists public.game_words (
@@ -629,13 +597,8 @@ begin
       v_expected := 1 / (1 + power(10, (v_opp_elo - v_player_elo)::numeric / 400));
       v_delta := round(32 * ((case when v_winner = v_user then 1 else 0 end) - v_expected));
       update public.profiles set elo = greatest(0, elo + case when id = v_user then v_delta else -v_delta end), peak_elo = greatest(peak_elo, elo + case when id = v_user then v_delta else -v_delta end), wins = wins + case when v_winner = id then 1 else 0 end, losses = losses + case when v_winner is not null and v_winner <> id then 1 else 0 end, games_played = games_played + 1 where id in (v_user, (select user_id from public.match_participants where match_id = p_match_id and user_id <> v_user));
-      perform public.award_battle_pass_xp_internal(v_user, 'MATCH_PLAYED', p_action_id);
-      perform public.award_battle_pass_xp_internal((select user_id from public.match_participants where match_id = p_match_id and user_id <> v_user), 'MATCH_PLAYED', p_action_id);
-      perform public.award_battle_pass_xp_internal(v_winner, 'MATCH_WON', gen_random_uuid());
     else
       update public.profiles set draws = draws + 1, games_played = games_played + 1 where id in (v_user, (select user_id from public.match_participants where match_id = p_match_id and user_id <> v_user));
-      perform public.award_battle_pass_xp_internal(v_user, 'MATCH_PLAYED', p_action_id);
-      perform public.award_battle_pass_xp_internal((select user_id from public.match_participants where match_id = p_match_id and user_id <> v_user), 'MATCH_PLAYED', p_action_id);
     end if;
   end if;
 
@@ -675,9 +638,6 @@ begin
   v_delta := round(32 * (0 - v_expected));
   update public.profiles set elo = greatest(0, elo + v_delta), peak_elo = greatest(peak_elo, elo + v_delta), losses = losses + 1, games_played = games_played + 1 where id = v_user;
   update public.profiles set elo = greatest(0, elo - v_delta), peak_elo = greatest(peak_elo, elo - v_delta), wins = wins + 1, games_played = games_played + 1 where id = v_winner;
-  perform public.award_battle_pass_xp_internal(v_user, 'MATCH_PLAYED', p_action_id);
-  perform public.award_battle_pass_xp_internal(v_winner, 'MATCH_PLAYED', p_action_id);
-  perform public.award_battle_pass_xp_internal(v_winner, 'MATCH_WON', gen_random_uuid());
   return jsonb_build_object('ok', true, 'status', 'forfeited', 'winner_id', v_winner, 'elo_delta', v_delta);
 end; $$;
 
@@ -756,149 +716,3 @@ end; $$;
 revoke execute on function public.delete_friend_request(uuid) from public;
 grant execute on function public.delete_friend_request(uuid) to authenticated;
 
--- ---------------------------------------------------------------------
--- BATTLE PASS — server-owned progress and idempotent claims
--- ---------------------------------------------------------------------
-create table if not exists public.battle_pass_seasons (
-  id uuid primary key default gen_random_uuid(),
-  slug text not null unique,
-  name text not null,
-  starts_at timestamptz not null,
-  ends_at timestamptz not null,
-  max_level integer not null default 40 check (max_level between 1 and 100),
-  xp_per_level integer not null default 1000 check (xp_per_level between 1 and 100000),
-  premium_price_cents integer not null default 699 check (premium_price_cents >= 0),
-  check (ends_at > starts_at)
-);
-
-create table if not exists public.battle_pass_rewards (
-  id uuid primary key default gen_random_uuid(),
-  season_id uuid not null references public.battle_pass_seasons(id) on delete cascade,
-  level integer not null check (level >= 1),
-  track text not null check (track in ('FREE', 'PREMIUM')),
-  type text not null check (type in ('COINS', 'COSMETIC', 'TITLE', 'BANNER', 'EMOTE')),
-  item_key text,
-  display_name text not null,
-  description text,
-  amount integer check (amount is null or amount > 0),
-  unique (season_id, level, track)
-);
-
-create table if not exists public.battle_pass_progress (
-  season_id uuid not null references public.battle_pass_seasons(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  xp integer not null default 0 check (xp >= 0),
-  premium_owned boolean not null default false,
-  updated_at timestamptz not null default now(),
-  primary key (season_id, user_id)
-);
-
-create table if not exists public.battle_pass_claims (
-  reward_id uuid not null references public.battle_pass_rewards(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  claimed_at timestamptz not null default now(),
-  primary key (reward_id, user_id)
-);
-
-create table if not exists public.battle_pass_xp_events (
-  id uuid primary key default gen_random_uuid(),
-  season_id uuid not null references public.battle_pass_seasons(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  action_id uuid not null,
-  source text not null check (source in ('MATCH_PLAYED', 'MATCH_WON')),
-  awarded integer not null check (awarded >= 0),
-  created_at timestamptz not null default now(),
-  unique (season_id, user_id, action_id)
-);
-
-alter table public.battle_pass_seasons enable row level security;
-alter table public.battle_pass_rewards enable row level security;
-alter table public.battle_pass_progress enable row level security;
-alter table public.battle_pass_claims enable row level security;
-alter table public.battle_pass_xp_events enable row level security;
-revoke all on public.battle_pass_seasons, public.battle_pass_rewards, public.battle_pass_progress, public.battle_pass_claims, public.battle_pass_xp_events from anon, authenticated;
-grant select on public.battle_pass_seasons, public.battle_pass_rewards to authenticated;
-grant select on public.battle_pass_progress, public.battle_pass_claims to authenticated;
-
-drop policy if exists "battle_pass_xp_events_read_own" on public.battle_pass_xp_events;
-drop policy if exists "battle_pass_seasons_read" on public.battle_pass_seasons;
-drop policy if exists "battle_pass_rewards_read" on public.battle_pass_rewards;
-drop policy if exists "battle_pass_progress_read_own" on public.battle_pass_progress;
-drop policy if exists "battle_pass_claims_read_own" on public.battle_pass_claims;
-
-create policy "battle_pass_xp_events_read_own" on public.battle_pass_xp_events for select to authenticated using (auth.uid() = user_id);
-create policy "battle_pass_seasons_read" on public.battle_pass_seasons for select to authenticated using (true);
-create policy "battle_pass_rewards_read" on public.battle_pass_rewards for select to authenticated using (true);
-create policy "battle_pass_progress_read_own" on public.battle_pass_progress for select to authenticated using (auth.uid() = user_id);
-create policy "battle_pass_claims_read_own" on public.battle_pass_claims for select to authenticated using (auth.uid() = user_id);
-
-create or replace function public.award_battle_pass_xp_internal(p_user_id uuid, p_source text, p_action_id uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_season public.battle_pass_seasons;
-  v_award integer;
-  v_remaining integer;
-  v_progress public.battle_pass_progress;
-  v_today bigint;
-  v_week bigint;
-begin
-  if p_user_id is null or p_action_id is null or p_source not in ('MATCH_PLAYED', 'MATCH_WON') then return jsonb_build_object('ok', false, 'error', 'INVALID_ACTION'); end if;
-  select * into v_season from public.battle_pass_seasons where starts_at <= now() and ends_at > now() order by starts_at desc limit 1;
-  if not found then return jsonb_build_object('ok', false, 'error', 'NO_ACTIVE_SEASON'); end if;
-  insert into public.battle_pass_progress(season_id, user_id, xp) values (v_season.id, p_user_id, 0) on conflict do nothing;
-  select * into v_progress from public.battle_pass_progress where season_id = v_season.id and user_id = p_user_id for update;
-  if exists (select 1 from public.battle_pass_xp_events where season_id = v_season.id and user_id = p_user_id and action_id = p_action_id) then return jsonb_build_object('ok', true, 'awarded', 0, 'replayed', true); end if;
-  v_award := case when p_source = 'MATCH_WON' then 100 else 50 end;
-  select coalesce(sum(awarded), 0) into v_today from public.battle_pass_xp_events where season_id = v_season.id and user_id = p_user_id and created_at >= date_trunc('day', now());
-  select coalesce(sum(awarded), 0) into v_week from public.battle_pass_xp_events where season_id = v_season.id and user_id = p_user_id and created_at >= date_trunc('week', now());
-  v_remaining := greatest(0, least(1200 - v_today::integer, 6000 - v_week::integer));
-  v_award := least(v_award, v_remaining);
-  insert into public.battle_pass_xp_events(season_id, user_id, action_id, source, awarded) values (v_season.id, p_user_id, p_action_id, p_source, v_award);
-  update public.battle_pass_progress set xp = least(v_season.max_level * v_season.xp_per_level, xp + v_award), updated_at = now() where season_id = v_season.id and user_id = p_user_id returning * into v_progress;
-  return jsonb_build_object('ok', true, 'awarded', v_award, 'xp', v_progress.xp);
-exception
-  when unique_violation then return jsonb_build_object('ok', true, 'awarded', 0, 'replayed', true);
-end; $$;
-
-revoke execute on function public.award_battle_pass_xp_internal(uuid, text, uuid) from public, anon, authenticated;
-
-create or replace function public.claim_battle_pass_reward(p_reward_id uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_user uuid := auth.uid();
-  v_reward public.battle_pass_rewards;
-  v_season public.battle_pass_seasons;
-  v_progress public.battle_pass_progress;
-  v_level integer;
-  v_claimed boolean;
-begin
-  if v_user is null then return jsonb_build_object('ok', false, 'error', 'AUTH_REQUIRED'); end if;
-  select r into v_reward from public.battle_pass_rewards r where r.id = p_reward_id;
-  select s into v_season from public.battle_pass_seasons s where s.id = v_reward.season_id;
-  if not found or v_season.starts_at > now() or v_season.ends_at <= now() then return jsonb_build_object('ok', false, 'error', 'REWARD_UNAVAILABLE'); end if;
-  select * into v_progress from public.battle_pass_progress where season_id = v_season.id and user_id = v_user for update;
-  if not found then return jsonb_build_object('ok', false, 'error', 'NO_PROGRESS'); end if;
-  v_level := least(v_season.max_level, floor(v_progress.xp::numeric / v_season.xp_per_level) + 1);
-  if v_reward.level > v_level then return jsonb_build_object('ok', false, 'error', 'LEVEL_NOT_REACHED'); end if;
-  if v_reward.track = 'PREMIUM' and not v_progress.premium_owned then return jsonb_build_object('ok', false, 'error', 'PREMIUM_REQUIRED'); end if;
-  select exists(select 1 from public.battle_pass_claims where reward_id = p_reward_id and user_id = v_user) into v_claimed;
-  if v_claimed then return jsonb_build_object('ok', true, 'already', true, 'reward', v_reward.display_name); end if;
-  insert into public.battle_pass_claims(reward_id, user_id) values (p_reward_id, v_user);
-  if v_reward.type = 'COINS' then
-    update public.profiles set coins = coins + coalesce(v_reward.amount, 0) where id = v_user;
-  elsif v_reward.item_key is not null then
-    insert into public.inventory(user_id, item_id) values (v_user, v_reward.item_key) on conflict do nothing;
-  end if;
-  return jsonb_build_object('ok', true, 'already', false, 'reward', v_reward.display_name, 'type', v_reward.type, 'item_key', v_reward.item_key, 'amount', v_reward.amount);
-end; $$;
-
-revoke execute on function public.claim_battle_pass_reward(uuid) from public;
-grant execute on function public.claim_battle_pass_reward(uuid) to authenticated;

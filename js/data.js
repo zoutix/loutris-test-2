@@ -1,6 +1,6 @@
 /* =====================================================================
    LOUTRIS ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â js/data.js
-   Static game data: word lists, ranks, achievements, shop catalog,
+   Static game data: word lists, ranks, achievements, quests, events,
    season pass track, quest templates, events, cosmetics, bot personas.
    ===================================================================== */
 (function (global) {
@@ -663,79 +663,11 @@
     { id: "daily_7", icon: "calendar", name: "Daily Devotee", desc: "7 daily words solved", cond: function (s) { return s.dailySolved >= 7; } },
     { id: "level_10", icon: "bolt", name: "Getting Good", desc: "Reach level 10", cond: function (s) { return s.level >= 10; } },
     { id: "level_25", icon: "medal", name: "Experienced", desc: "Reach level 25", cond: function (s) { return s.level >= 25; } },
-    { id: "rich", icon: "coin", name: "Tycoon", desc: "Hold 50,000 coins", cond: function (s) { return s.coins >= 50000; } },
     { id: "wordsmith", icon: "book", name: "Word Expert", desc: "Play 200 matches", cond: function (s) { return s.wins + s.losses >= 200; } }
   ];
 
   // ---------- Titles (equippable) ----------
   var TITLES = ["Rookie", "Aspiring", "Sharp", "Clever", "Quick-Witted", "Wordsmith", "Sage", "Crown Seeker", "Crown Bearer", "Legend", "Mythic"];
-
-  // ---------- Shop catalog (cosmetic only, no P2W) ----------
-  var SHOP = {
-    themes: [
-      { id: "theme_default", name: "Neon Crown", desc: "Default navy + gold", price: 0, cur: "coins", swatches: ["#0E1430", "#8B5CFF", "#5BD6FF", "#F4CE7B", "#EAF0FF"] },
-      { id: "theme_emerald", name: "Emerald Court", desc: "Deep green royalty", price: 1200, cur: "coins", swatches: ["#06140F", "#1FAE6A", "#5BD6FF", "#F4CE7B", "#EAF0FF"] },
-      { id: "theme_rose", name: "Rose Empire", desc: "Crimson & gold", price: 1200, cur: "coins", swatches: ["#1A0612", "#FF6B8A", "#C9A6FF", "#F4CE7B", "#FFE9F0"] },
-      { id: "theme_ice", name: "Glacier", desc: "Frozen silver-blue", price: 1500, cur: "gems", swatches: ["#081224", "#7BE3FF", "#A8C8FF", "#E6F0FF", "#FFFFFF"] },
-      { id: "theme_void", name: "Void", desc: "Pure dark premium", price: 980, cur: "prem", swatches: ["#02030A", "#5A2EC9", "#3FE08A", "#F4CE7B", "#C9A6FF"] }
-    ],
-    tiles: [
-      { id: "tile_default", name: "Classic Tiles", desc: "Standard rounded tiles", price: 0, cur: "coins" },
-      { id: "tile_glass", name: "Glass Tiles", desc: "Frosted glass finish", price: 800, cur: "coins" },
-      { id: "tile_gold", name: "Royal Gold Tiles", desc: "Metallic gold surface", price: 1400, cur: "gems" },
-      { id: "tile_neon", name: "Neon Edge Tiles", desc: "Glowing edges", price: 700, cur: "prem" }
-    ],
-    keyboards: [
-      { id: "kbd_default", name: "Standard Keys", desc: "Default keyboard", price: 0, cur: "coins" },
-      { id: "kbd_mecha", name: "Mechanical", desc: "Tactile click style", price: 900, cur: "coins" },
-      { id: "kbd_holo", name: "Holographic", desc: "Floating hologram keys", price: 1600, cur: "gems" },
-      { id: "kbd_royal", name: "Royal Keys", desc: "Gold-trimmed keys", price: 800, cur: "prem" }
-    ],
-    frames: [
-      { id: "frame_default", name: "Plain Frame", desc: "Standard avatar frame", price: 0, cur: "coins" },
-      { id: "frame_neon", name: "Neon Ring", desc: "Glowing ring", price: 600, cur: "coins" },
-      { id: "frame_gold", name: "Golden Laurel", desc: "Laurel wreath frame", price: 1100, cur: "gems" },
-      { id: "frame_crown", name: "Crown Frame", desc: "Animated crown", price: 1200, cur: "prem" }
-    ],
-    emotes: [
-      { id: "emote_gg", name: "GG", desc: "Good game wave", price: 300, cur: "coins" },
-      { id: "emote_crown", name: "Crown Flex", desc: "Place a crown", price: 500, cur: "coins" },
-      { id: "emote_laugh", name: "Laughter", desc: "Mocking laugh", price: 450, cur: "coins" },
-      { id: "emote_fire", name: "On Fire", desc: "Flames emote", price: 700, cur: "gems" },
-      { id: "emote_dance", name: "Victory Dance", desc: "Celebration dance", price: 900, cur: "prem" }
-    ],
-    victanim: [
-      { id: "va_confetti", name: "Confetti Burst", desc: "Classic celebration", price: 0, cur: "coins" },
-      { id: "va_fireworks", name: "Fireworks", desc: "Sky fireworks finale", price: 1200, cur: "gems" },
-      { id: "va_crown", name: "Crown Rain", desc: "Crowns falling", price: 1100, cur: "prem" }
-    ]
-  };
-  function allShopItems() {
-    var out = [];
-    Object.keys(SHOP).forEach(function (cat) { SHOP[cat].forEach(function (it) { it.cat = cat; out.push(it); }); });
-    return out;
-  }
-
-  // ---------- Season Pass track ----------
-  var SEASON_MAX_TIER = 50;
-  function seasonTrack() {
-    var track = [];
-    for (var t = 1; t <= SEASON_MAX_TIER; t++) {
-      var free = { kind: "coins", amount: 100 + t * 20, label: (100 + t * 20) + " Coins" };
-      if (t % 5 === 0) free = { kind: "chest", rarity: t % 15 === 0 ? "golden" : "azure", label: "Chest" };
-      if (t % 10 === 0) free = { kind: "gems", amount: 20, label: "20 Gems" };
-      var prem = { kind: "coins", amount: 200 + t * 40, label: (200 + t * 40) + " Coins" };
-      if (t % 4 === 0) prem = { kind: "cosmetic", item: pickCosmetic(t), label: "Cosmetic" };
-      if (t % 10 === 0) prem = { kind: "prem", amount: 30, label: "30 Premium" };
-      if (t === 50) prem = { kind: "skin", item: "Mythic Crown Skin", label: "Mythic Skin" };
-      track.push({ tier: t, xp: t * 480, free: free, prem: prem });
-    }
-    return track;
-  }
-  function pickCosmetic(t) {
-    var pool = ["Neon Emote", "Gold Tiles", "Holo Keys", "Crown Frame", "Victory Fireworks"];
-    return pool[t % pool.length];
-  }
 
   // ---------- Quest templates ----------
   function questTemplates() {
@@ -747,13 +679,13 @@
         { id: "d_play5", name: "Play 5 Matches", goal: 5, type: "plays", xp: 100 }
       ],
       weekly: [
-        { id: "w_win10", name: "Win 10 Ranked Matches", goal: 10, type: "ranked_wins", xp: 500, gems: 30 },
-        { id: "w_streak5", name: "Achieve a 5-win streak", goal: 5, type: "streak", xp: 600, gems: 40 },
-        { id: "w_multi10", name: "Play 10 Multiplayer matches", goal: 10, type: "multi_plays", xp: 450, gems: 25 }
+        { id: "w_win10", name: "Win 10 Ranked Matches", goal: 10, type: "ranked_wins", xp: 500 },
+        { id: "w_streak5", name: "Achieve a 5-win streak", goal: 5, type: "streak", xp: 600 },
+        { id: "w_multi10", name: "Play 10 Multiplayer matches", goal: 10, type: "multi_plays", xp: 450 }
       ],
       monthly: [
-        { id: "m_win50", name: "Win 50 Matches this month", goal: 50, type: "wins", xp: 2000, prem: 50 },
-        { id: "m_level5", name: "Gain 5 Levels", goal: 5, type: "levels", xp: 2500, prem: 80 }
+        { id: "m_win50", name: "Win 50 Matches this month", goal: 50, type: "wins", xp: 2000 },
+        { id: "m_level5", name: "Gain 5 Levels", goal: 5, type: "levels", xp: 2500 }
       ]
     };
   }
@@ -762,7 +694,7 @@
   var EVENTS = [
     { id: "crown_league", name: "Crown League Finals", desc: "Top ranked players compete for the crown.", mode: "ranked", startsInDays: 2, banner: "linear-gradient(120deg,#5A2EC9,#8B5CFF)", live: false },
     { id: "showdown", name: "Showdown Weekend 3v3", desc: "Team battle weekend with bonus rewards.", mode: "teams", startsInDays: 4, banner: "linear-gradient(120deg,#1E5BFF,#5BD6FF)", live: false },
-    { id: "golden_hunt", name: "Golden Word Hunt", desc: "Find rare golden words for big coins.", mode: "classic", startsInDays: 6, banner: "linear-gradient(120deg,#E0A851,#F4CE7B)", live: false },
+    { id: "golden_hunt", name: "Golden Word Hunt", desc: "Find rare golden words for big rewards.", mode: "classic", startsInDays: 6, banner: "linear-gradient(120deg,#E0A851,#F4CE7B)", live: false },
     { id: "speed_run", name: "Speed Run Live", desc: "Fastest solver wins. Limited time.", mode: "multiplayer", startsInDays: 0, banner: "linear-gradient(120deg,#FF6B8A,#C0355A)", live: true }
   ];
 
@@ -814,19 +746,13 @@
     return rows;
   }
 
-  // ---------- Currencies ----------
-  var CUR = { coins: "coins", gems: "gems", prem: "prem" };
-
   global.Data = {
     ANSWERS: ANSWERS, VALID: VALID,
     isAnswer: isAnswer, isValidGuess: isValidGuess, randomAnswer: randomAnswer, dailyWord: dailyWord, msUntilNextDaily: msUntilNextDaily,
     RANKS: RANKS, rankFromElo: rankFromElo, nextRankElo: nextRankElo,
     ACHIEVEMENTS: ACHIEVEMENTS, TITLES: TITLES,
-    SHOP: SHOP, allShopItems: allShopItems,
-    SEASON_MAX_TIER: SEASON_MAX_TIER, seasonTrack: seasonTrack,
     questTemplates: questTemplates, EVENTS: EVENTS,
     BOTS: BOTS, botForElo: botForElo,
-    globalLeaderboard: globalLeaderboard,
-    CUR: CUR
+    globalLeaderboard: globalLeaderboard
   };
 })(window);
